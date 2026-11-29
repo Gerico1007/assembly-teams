@@ -49,7 +49,9 @@ bin/sugi-notify        agent to Sugi: one email with a strict JSON payload when 
 skills/sugi-notify/    the skill that teaches agents when and how to call sugi-notify
 tests/                 tests that send nothing
 systemd/               asgo-watch.service and asgo-watch.timer (every minute)
-teams/teams.json       the team table mct reads (MIADI_TEAMS_FILE)
+bin/asgo-teams         the one reader of the team table: ids, agent, folder, help, render
+teams/teams.json       the team table: mct's fields plus each team's agent
+teams/README.md        each team's words: mct list shows them, asgo --help prints them
 config.example         the local config template
 package.json           mct, pinned to the tested version
 TESTED.md              the versions this was tested on
@@ -135,15 +137,23 @@ merge.
 
 ## Status
 
-This is step S1 of the plan: today's working files, imported with personal
-values moved to the config.
+Done: S1 (today's working files, personal values in the config), S2 (one team
+table: `asgo`, `asco` and `asgo-watch` read `teams/teams.json` through
+`bin/asgo-teams`, no team is written anywhere else), S3 (each team's words in
+`teams/README.md`, shown by `mct list` and `asgo --help`), S5 (`asgo …
+--dry-run` no longer registers or mails a session that never started).
+
+Not yet:
 
 - `shell/asgo.sh` still calls the `mct` found on `PATH`. The switch to the
-  pinned copy comes with the install step.
+  pinned copy comes with the install step (S4).
 - `teams/teams.json` writes folders as `~/…`. mct compares folders as absolute
-  paths, so the install step will write a copy with the home folder expanded to
-  `~/.config/assembly/teams.json`. Until then that file is kept by hand.
+  paths, so the install step will write `asgo-teams render` (folders expanded)
+  to `~/.config/assembly/teams.json`.
 - There is no install script yet.
+
+Tests, none of which starts a session or sends mail: `tests/test_teams.sh`,
+`tests/test_asgo.sh`, `tests/test_sugi_notify.sh`.
 
 ## Requirements
 

@@ -25,17 +25,35 @@ SEED_MARK = os.path.expanduser("~/.miadi/.asgo-watch-seeded")
 CODEX_SEED_MARK = os.path.expanduser("~/.miadi/.asgo-watch-codex-seeded")
 NOTIFY = os.path.expanduser("~/.local/bin/asgo-notify")
 ASCO_LAUNCH = os.path.expanduser("~/.local/bin/asco-launch")
-CODEX_TITLE_RE = re.compile(r"^([Aa][1-5])X-")
-TEAM_AGENT = {"A1": "jamai", "A2": "salix", "A3": "aureon",
-              "A4": "nyro", "A5": "synth"}
+TEAMS_CMD = os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                         "asgo-teams")
 PRIMER_RE = re.compile(r"^(.+)-\d{14}\.md(?:\.sent)?$")
-TEAM_PREFIX_RE = re.compile(r"^([Aa][1-5])[-_]")
 
 
 def run(cmd):
     return subprocess.run(cmd, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, timeout=30,
                           text=True).stdout
+
+
+def team_agents():
+    """{team id: agent} from the team table, through asgo-teams; {} if unreadable."""
+    try:
+        agents = {}
+        for tid in run([TEAMS_CMD, "ids"]).split():
+            agent = run([TEAMS_CMD, "agent", tid]).strip()
+            if agent:
+                agents[tid] = agent
+        return agents
+    except Exception:
+        return {}
+
+
+TEAM_AGENT = team_agents()
+_TEAM_IDS = "|".join(re.escape(t) for t in sorted(TEAM_AGENT, key=len,
+                                                  reverse=True)) or "(?!)"
+CODEX_TITLE_RE = re.compile(r"^(%s)X-" % _TEAM_IDS, re.IGNORECASE)
+TEAM_PREFIX_RE = re.compile(r"^(%s)[-_]" % _TEAM_IDS, re.IGNORECASE)
 
 
 def tmux_sessions():

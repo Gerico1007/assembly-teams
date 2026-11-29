@@ -2,6 +2,7 @@
  "teams": [
   {
    "agent_lead": "JamAI",
+   "agent": "jamai",
    "folders": [
     "~/compositions-jamai",
     "~/Recordings-jamai"
@@ -16,6 +17,7 @@
   },
   {
    "agent_lead": "Salix",
+   "agent": "salix",
    "folders": [
     "~/salix/repos/gmtermux"
    ],
@@ -29,6 +31,7 @@
   },
   {
    "agent_lead": "Aureon",
+   "agent": "aureon",
    "folders": [
     "~/salix/repos/gmusic-routine"
    ],
@@ -42,6 +45,7 @@
   },
   {
    "agent_lead": "Nyro",
+   "agent": "nyro",
    "folders": [
     "~/.agents/briefs"
    ],
@@ -55,6 +59,7 @@
   },
   {
    "agent_lead": "Synth",
+   "agent": "synth",
    "folders": [
     "~"
    ],

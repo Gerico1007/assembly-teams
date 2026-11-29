@@ -29,3 +29,10 @@ adds a dated entry below, with the test session that proved it.
 - Skill seen by Claude: an agent with a `tools:` list sees `sugi-notify` only when `Skill` is in that list (headless probe on Claude Haiku, with and without it). The `skills:` field in an agent definition did not make it visible. After adding `Skill`, the real `synth` agent answered YES.
 - Skill seen by Codex: the app-server's `skills/list` returns `sugi-notify`, scope `user`, enabled, from the link in `~/.codex/skills`.
 - Real send at 14:06:48: `[notify] done — assembly-teams 0995e9d`, with an instruction asking Sugi to confirm receipt. msmtp: `smtpstatus=250`, `exitcode=EX_OK`.
+
+## 2026-11-29, S2, S3 and S5
+
+- S2, one team table: `asgo` and `asco` from `2faa551` and from this commit were run side by side with stand-ins for `mct`, `asco-launch` and `asgo-notify`, nothing started. The five `mct new` command lines, the `asco` call and both error messages are identical. The `asgo` help differs only in the line breaks of the A3 text, same words. `asgo-watch` matches the same team names as before (A1 to A5, either case).
+- S5: the `2faa551` version rang the bell for `asgo A2 s-dry --dry-run`. This version does not.
+- S3: with `teams/README.md` beside the live table, `mct list` shows a summary for each of the five teams and `mct A3` prints its section.
+- `tests/test_teams.sh` (9 checks, including the pinned mct reading a summary for each team), `tests/test_asgo.sh` (15), `tests/test_sugi_notify.sh` (15): all pass.
