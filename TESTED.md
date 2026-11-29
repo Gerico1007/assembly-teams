@@ -17,3 +17,8 @@ adds a dated entry below, with the test session that proved it.
 - Pinned mct: `node_modules/.bin/mct new A1 pin-probe … --remote -d --dry-run --json` answered `ready`, with the same agent launch as the global mct 0.28.0.
 - `asgo-notify` reading the config: with the real config, the test session `asgo-config-test-2611291340` was registered and its email sent through msmtp, outbox empty. With no config (`ASSEMBLY_TEAMS_CONFIG` pointing at a missing file, isolated `HOME`), the payload was registered and queued in the outbox, exit 0.
 - `asco-launch --list-threads` answered on codex-cli 0.172.0 (read-only).
+
+## 2026-11-29, sugi-notify
+
+- `tests/test_sugi_notify.sh`: 13 checks pass (three types accepted, unknown type, release without version, non-http link, bad project name, long summary, six links and missing summary refused, no config kept in the outbox, subject and strict keys).
+- First real send: `sugi-notify --type done --project assembly-teams --version 094ea06 …`, subject `[notify] done — assembly-teams 094ea06`. msmtp: `smtpstatus=250`, `exitcode=EX_OK`, sender and recipient taken from `~/.msmtprc` and the local config.
