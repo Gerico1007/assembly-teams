@@ -22,3 +22,10 @@ adds a dated entry below, with the test session that proved it.
 
 - `tests/test_sugi_notify.sh`: 13 checks pass (three types accepted, unknown type, release without version, non-http link, bad project name, long summary, six links and missing summary refused, no config kept in the outbox, subject and strict keys).
 - First real send: `sugi-notify --type done --project assembly-teams --version 094ea06 …`, subject `[notify] done — assembly-teams 094ea06`. msmtp: `smtpstatus=250`, `exitcode=EX_OK`, sender and recipient taken from `~/.msmtprc` and the local config.
+
+## 2026-11-29, the sugi-notify skill and the instruction field
+
+- `tests/test_sugi_notify.sh`: 15 checks pass, two of them new (an instruction accepted, an instruction over 500 characters refused), and the strict keys now end with `instruction`, `null` when absent.
+- Skill seen by Claude: an agent with a `tools:` list sees `sugi-notify` only when `Skill` is in that list (headless probe on Claude Haiku, with and without it). The `skills:` field in an agent definition did not make it visible. After adding `Skill`, the real `synth` agent answered YES.
+- Skill seen by Codex: the app-server's `skills/list` returns `sugi-notify`, scope `user`, enabled, from the link in `~/.codex/skills`.
+- Real send at 14:06:48: `[notify] done — assembly-teams 0995e9d`, with an instruction asking Sugi to confirm receipt. msmtp: `smtpstatus=250`, `exitcode=EX_OK`.
