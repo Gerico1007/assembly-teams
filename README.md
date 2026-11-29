@@ -12,6 +12,8 @@ teams (A1 to A5).
 - Both record each new session or thread in `~/.miadi/session-registry.jsonl`
   and send one email about it (`asgo-notify`). A watcher (`asgo-watch`, a
   systemd user timer) catches team sessions started some other way.
+- `sugi-notify` is the bridge from any agent to Sugi when a piece of work
+  ends: a release, a finished task, or an alert for the human lead.
 
 The help printed by `asgo` and `asco` is in French.
 
@@ -43,6 +45,8 @@ shell/asgo.sh          asgo() and asco(), sourced from ~/.bashrc
 bin/asco-launch        Codex app-server client (WebSocket JSON-RPC over the daemon's unix socket)
 bin/asgo-notify        registry line + email, fail-silent
 bin/asgo-watch         registers team sessions and Codex threads started outside asgo
+bin/sugi-notify        agent to Sugi: one email with a strict JSON payload when work ends
+tests/                 tests that send nothing
 systemd/               asgo-watch.service and asgo-watch.timer (every minute)
 teams/teams.json       the team table mct reads (MIADI_TEAMS_FILE)
 config.example         the local config template
@@ -62,11 +66,43 @@ chmod 600 ~/.config/assembly/config
 
 | key | used by | meaning |
 |---|---|---|
-| `ASSEMBLY_NOTIFY_TO` | `asgo-notify` | the address that receives one email per new session or thread. Empty: the payload waits in `~/.miadi/asgo-outbox.jsonl` |
-| `ASSEMBLY_HOST_LABEL` | `asgo-notify` | the host name in each registry line and email. Empty: the hostname |
+| `ASSEMBLY_NOTIFY_TO` | `asgo-notify`, `sugi-notify` | the address that receives one email per new session or thread. Empty: the payload waits in `~/.miadi/asgo-outbox.jsonl` |
+| `ASSEMBLY_HOST_LABEL` | `asgo-notify`, `sugi-notify` | the host name in each registry line and email. Empty: the hostname |
 
 `ASSEMBLY_TEAMS_CONFIG` names another file. Mail goes through msmtp
 (`~/.msmtprc`, not part of this repo).
+
+## sugi-notify: agent to Sugi
+
+An agent seat, Claude or Codex, calls it when it finishes something:
+
+```bash
+sugi-notify --type release --project jamai-core --version 0.5.0 \
+  --summary "short text" --link https://example.org/release
+```
+
+| type | means |
+|---|---|
+| `release` | something was published. `--version` is required |
+| `done` | a piece of work is finished |
+| `alert` | something needs the human lead |
+
+No other type is accepted. The email's subject is
+`[notify] <type> — <project> <version>` and its body is strict JSON with
+exactly these keys: `type`, `project`, `version`, `summary`, `links` (at most
+5 http or https URLs), `session`, `agent`, `host`, `at`.
+
+The schema is the safety limit. An agent can only report one of these bounded
+facts, never give a free instruction. On the receiving side Sugi checks the
+fact before acting (for a release, that the tag or the repo really serves the
+version), then announces it to the team. The summary is data, at most 500
+characters on one line.
+
+`--dry-run` prints the subject and body without sending. Exit codes: 0 sent,
+1 not sent (kept in `~/.miadi/sugi-outbox.jsonl`, retried by
+`sugi-notify --flush-outbox`), 2 refused. Each sent payload is appended to
+`~/.miadi/sugi-notify.jsonl`. The session defaults to `$MIADI_SESSION_NAME`,
+else the tmux session, and the agent to `$MIADI_AGENT`.
 
 ## The pinned mct
 

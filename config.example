@@ -2,7 +2,8 @@
 # (or point ASSEMBLY_TEAMS_CONFIG at another file) and fill in real values.
 # The real file is never committed.
 
-# The address that receives one email per new session or thread (asgo-notify).
+# The address that receives the emails: one per new session or thread
+# (asgo-notify), and one per finished piece of work (sugi-notify).
 # Leave it empty to only keep the registry; payloads then wait in the outbox.
 ASSEMBLY_NOTIFY_TO=notify-recipient@example.invalid
 

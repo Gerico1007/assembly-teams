@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""sugi-notify: tell Sugi, by email, that an agent finished something.
+
+Any agent seat (Claude or Codex) calls it when a piece of work ENDS:
+
+  sugi-notify --type release --project jamai-core --version 0.5.0 \\
+      --summary "short text" --link https://example.org/release
+
+Three types, and no others:
+  release  something was published (a tag, a package, a site)
+  done     a piece of work is finished
+  alert    something needs the human lead
+
+The mail has the subject "[notify] <type> — <project> <version>" and a body
+that is strict JSON with exactly these keys:
+  {type, project, version, summary, links, session, agent, host, at}
+
+The schema is the safety limit. The receiver acts only on these bounded
+facts: it checks the fact before acting (for a release, that the tag or the
+repo really serves the version) and then announces it. No field carries an
+instruction, and the summary is data, never a command.
+
+Transport and config are the ones asgo-notify uses: msmtp (~/.msmtprc, which
+also sets the sender), and the local config $ASSEMBLY_TEAMS_CONFIG, else
+~/.config/assembly/config, never committed (see config.example):
+  ASSEMBLY_NOTIFY_TO   the receiving address
+  ASSEMBLY_HOST_LABEL  the host name in the payload (default: hostname)
+
+Exit codes: 0 sent (or printed with --dry-run), 1 not sent (kept in
+~/.miadi/sugi-outbox.jsonl, retried by --flush-outbox), 2 refused by the
+schema or the command line. Every sent payload is appended to
+~/.miadi/sugi-notify.jsonl.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+from datetime import datetime
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
+
+TYPES = ("release", "done", "alert")
+KEYS = ("type", "project", "version", "summary", "links", "session",
+        "agent", "host", "at")
+PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_-]{0,39}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@:+-]{0,199}$")
+LINK_RE = re.compile(r"^https?://[^\s\x00-\x1f\x7f]{1,500}$")
+SUMMARY_MAX = 500
+LINKS_MAX = 5
+
+MIADI = os.path.expanduser("~/.miadi")
+LEDGER = os.path.join(MIADI, "sugi-notify.jsonl")
+OUTBOX = os.path.join(MIADI, "sugi-outbox.jsonl")
+LOG = os.path.join(MIADI, "sugi-notify.log")
+MSMTPRC = os.path.expanduser("~/.msmtprc")
+CONFIG = os.environ.get("ASSEMBLY_TEAMS_CONFIG") or os.path.expanduser(
+    "~/.config/assembly/config")
+
+
+class Refused(Exception):
+    pass
+
+
+def load_config(path=CONFIG):
+    """KEY=VALUE lines; # starts a comment; quotes around a value are dropped."""
+    conf = {}
+    try:
+        with open(path) as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    value = value[1:-1]
+                conf[key.strip()] = value
+    except FileNotFoundError:
+        pass
+    return conf
+
+
+def log(msg):
+    try:
+        os.makedirs(MIADI, exist_ok=True)
+        with open(LOG, "a") as fh:
+            fh.write("%s %s\n" % (datetime.now().astimezone().isoformat(
+                timespec="seconds"), msg))
+    except Exception:
+        pass
+
+
+def append_jsonl(path, payload):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
+
+
+def tmux_session():
+    if not os.environ.get("TMUX"):
+        return ""
+    try:
+        out = subprocess.run(["tmux", "display-message", "-p", "#S"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             timeout=10, text=True).stdout.strip()
+        return out
+    except Exception:
+        return ""
+
+
+def clean_text(text):
+    """One paragraph of plain text: control characters become spaces."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", text or "").strip()
+    return re.sub(r" {2,}", " ", text)
+
+
+def build_payload(args, host):
+    """The strict payload, or Refused with the reason."""
+    if args.type not in TYPES:
+        raise Refused("--type must be one of %s" % ", ".join(TYPES))
+    if not PROJECT_RE.match(args.project or ""):
+        raise Refused("--project must be a name: letters, digits, . _ -")
+    version = args.version or None
+    if version is not None and not VERSION_RE.match(version):
+        raise Refused("--version must be a version: letters, digits, . + _ -")
+    if args.type == "release" and version is None:
+        raise Refused("a release needs --version")
+    summary = clean_text(args.summary)
+    if not summary:
+        raise Refused("--summary is required")
+    if len(summary) > SUMMARY_MAX:
+        raise Refused("--summary is longer than %d characters" % SUMMARY_MAX)
+    links = list(args.link or [])
+    if len(links) > LINKS_MAX:
+        raise Refused("at most %d --link" % LINKS_MAX)
+    for link in links:
+        if not LINK_RE.match(link):
+            raise Refused("--link must be an http or https URL: %r" % link)
+    session = args.session or os.environ.get("MIADI_SESSION_NAME") \
+        or tmux_session() or None
+    agent = args.agent or os.environ.get("MIADI_AGENT") or None
+    for label, value in (("--session", session), ("--agent", agent)):
+        if value is not None and not NAME_RE.match(value):
+            raise Refused("%s must be a name without spaces" % label)
+    payload = {
+        "type": args.type,
+        "project": args.project,
+        "version": version,
+        "summary": summary,
+        "links": links,
+        "session": session,
+        "agent": agent,
+        "host": host,
+        "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    assert tuple(payload) == KEYS
+    return payload
+
+
+def subject_of(payload):
+    words = [payload["project"]] + ([payload["version"]]
+                                    if payload["version"] else [])
+    return "[notify] %s — %s" % (payload["type"], " ".join(words))
+
+
+def message_of(payload, to_addr):
+    msg = EmailMessage()
+    msg["To"] = to_addr
+    msg["Subject"] = subject_of(payload)
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=payload["host"] or None)
+    msg.set_content(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                    charset="utf-8")
+    return msg
+
+
+def send(msg):
+    """msmtp reads the recipient from To: and the sender from ~/.msmtprc."""
+    proc = subprocess.run([shutil.which("msmtp"), "-t"], input=msg.as_bytes(),
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          timeout=90)
+    if proc.returncode != 0:
+        raise RuntimeError("msmtp exit %d: %s" % (
+            proc.returncode,
+            proc.stderr.decode("utf-8", "replace").strip()[:300]))
+
+
+def transport_ready(to_addr):
+    if not to_addr:
+        return "no ASSEMBLY_NOTIFY_TO in %s" % CONFIG
+    if not shutil.which("msmtp"):
+        return "msmtp is not installed"
+    if not (os.path.isfile(MSMTPRC) or os.path.isfile("/etc/msmtprc")):
+        return "msmtp is not configured (~/.msmtprc)"
+    return None
+
+
+def flush_outbox(to_addr):
+    """Send each kept payload again. Returns (sent, kept)."""
+    try:
+        with open(OUTBOX) as fh:
+            rows = [json.loads(line) for line in fh if line.strip()]
+    except FileNotFoundError:
+        return 0, 0
+    if transport_ready(to_addr):
+        return 0, len(rows)
+    sent, kept = 0, []
+    for payload in rows:
+        try:
+            send(message_of(payload, to_addr))
+            append_jsonl(LEDGER, payload)
+            sent += 1
+        except Exception as exc:
+            log("outbox resend FAILED for %s: %s" % (subject_of(payload), exc))
+            kept.append(payload)
+    with open(OUTBOX, "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        for payload in kept:
+            fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    return sent, len(kept)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog="sugi-notify",
+        description="Tell Sugi by email that an agent finished something.")
+    ap.add_argument("--type", choices=TYPES)
+    ap.add_argument("--project")
+    ap.add_argument("--version")
+    ap.add_argument("--summary")
+    ap.add_argument("--link", action="append",
+                    help="an http or https URL; repeat it (at most %d)"
+                    % LINKS_MAX)
+    ap.add_argument("--session", help="default: $MIADI_SESSION_NAME, else "
+                    "the tmux session")
+    ap.add_argument("--agent", help="default: $MIADI_AGENT")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="print the subject and the body, send nothing")
+    ap.add_argument("--flush-outbox", action="store_true",
+                    help="send the payloads kept after a failure, then exit")
+    args = ap.parse_args(argv)
+
+    conf = load_config()
+    to_addr = conf.get("ASSEMBLY_NOTIFY_TO", "").strip()
+    host = conf.get("ASSEMBLY_HOST_LABEL", "").strip() or socket.gethostname()
+
+    if args.flush_outbox:
+        sent, kept = flush_outbox(to_addr)
+        print("sugi-notify: outbox %d sent, %d kept" % (sent, kept))
+        return 0 if kept == 0 else 1
+
+    if not args.type or not args.project:
+        ap.print_usage(sys.stderr)
+        print("sugi-notify: --type and --project are required", file=sys.stderr)
+        return 2
+    try:
+        payload = build_payload(args, host)
+    except Refused as exc:
+        print("sugi-notify: refused: %s" % exc, file=sys.stderr)
+        return 2
+
+    if args.dry_run:
+        print("Subject: %s" % subject_of(payload))
+        print()
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    problem = transport_ready(to_addr)
+    if problem is None:
+        msg = message_of(payload, to_addr)
+        try:
+            send(msg)
+        except Exception as exc:
+            problem = str(exc)
+    if problem is not None:
+        append_jsonl(OUTBOX, payload)
+        log("NOT SENT %s: %s (kept in outbox)" % (subject_of(payload), problem))
+        print("sugi-notify: not sent (%s); kept in %s, retry with "
+              "--flush-outbox" % (problem, OUTBOX), file=sys.stderr)
+        return 1
+    append_jsonl(LEDGER, payload)
+    log("sent %s %s" % (subject_of(payload), msg["Message-ID"]))
+    print("sugi-notify: sent %s" % subject_of(payload))
+    print("Message-ID: %s" % msg["Message-ID"])
+    print(json.dumps(payload, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
