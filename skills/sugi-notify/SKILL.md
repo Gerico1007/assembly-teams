@@ -1,0 +1,136 @@
+---
+name: sugi-notify
+description: Prévenir Sugi par courriel quand un travail se termine, avec `sugi-notify`. Utiliser à la fin d'un travail fini (done), après une publication (release, une étiquette, un paquet, un site) ou quand un problème demande Gerico1007 (alert), et pour passer une courte instruction à Sugi. Triggers on "notify Sugi", "préviens Sugi", "dis-le à Sugi", "announce the release", "sugi-notify", "c'est publié", "travail terminé", "alert Gerico1007".
+---
+
+# sugi-notify : prévenir Sugi quand un travail se termine
+
+`sugi-notify` envoie à Sugi un courriel dont le corps est un JSON strict. Sugi
+le lit, vérifie le fait, puis l'annonce à l'équipe de développement. C'est le
+pont de n'importe quel agent sur cet hôte (siège Claude ou fil Codex) vers
+Sugi, à la fin d'un travail. Le lancement d'une session, lui, est déjà annoncé
+par `asgo-notify` : ne le refais pas.
+
+L'outil vit dans le dépôt `assembly-teams` (`bin/sugi-notify`) et il est sur
+le `PATH` (`~/.local/bin/sugi-notify`).
+
+## Quand notifier
+
+| type | quand | exemple |
+|---|---|---|
+| `done` | un travail demandé est fini et vérifié | une étape du plan est faite, les tests passent, le commit est poussé |
+| `release` | quelque chose est publié et visible | une étiquette `v0.5.0` poussée, un paquet dans le dépôt apt, un site mis en ligne |
+| `alert` | un problème demande Gerico1007 | une panne, un choix qui n'est pas le tien, une action que tu n'as pas le droit de faire |
+
+Ne notifie pas :
+
+- au début d'une session, ni à chaque étape intermédiaire ;
+- un travail qui n'est pas fini ou pas vérifié ;
+- un essai ou un brouillon (utilise `--dry-run`) ;
+- deux fois le même travail.
+
+Une notification par travail terminé.
+
+## La commande
+
+```bash
+sugi-notify --type <release|done|alert> --project <nom> [--version <version>] \
+  --summary "<une phrase courte>" [--link <URL>]... [--instruction "<une ligne>"] \
+  [--session <nom>] [--agent <nom>] [--dry-run]
+```
+
+| option | règle |
+|---|---|
+| `--type` | `release`, `done` ou `alert`, rien d'autre |
+| `--project` | un nom sans espace : lettres, chiffres, `.` `_` `-` |
+| `--version` | obligatoire pour `release`. Lettres, chiffres, `.` `+` `_` `-` |
+| `--summary` | obligatoire. Une ligne, 500 caractères au plus. Ce qui a été fait, au passé |
+| `--link` | 0 à 5 fois, chaque fois une URL `http` ou `https` qui prouve le fait |
+| `--instruction` | facultatif. Une ligne, 500 caractères au plus : ce que tu demandes à Sugi |
+| `--session` | par défaut `$MIADI_SESSION_NAME`, sinon la session tmux |
+| `--agent` | par défaut `$MIADI_AGENT`. Donne ton nom d'agent (`jamai`, `salix`, `nyro`, `synth`, `codex`) |
+| `--dry-run` | affiche le sujet et le corps, n'envoie rien |
+
+Le sujet du courriel est `[notify] <type> — <project> <version>`. Le corps est
+exactement ce JSON, toujours avec ces dix clés :
+
+```json
+{
+  "type": "release",
+  "project": "jamai-core",
+  "version": "0.5.0",
+  "summary": "…",
+  "links": ["https://…"],
+  "session": "A1-…",
+  "agent": "jamai",
+  "host": "…",
+  "at": "2026-11-29T14:00:00-05:00",
+  "instruction": null
+}
+```
+
+## Lire le résultat
+
+| code | sens | que faire |
+|---|---|---|
+| 0 | envoyé | la commande affiche le sujet, le Message-ID et le JSON. Cite le Message-ID dans ta réponse |
+| 1 | pas envoyé, gardé dans `~/.miadi/sugi-outbox.jsonl` | dis-le dans ta réponse. Plus tard, `sugi-notify --flush-outbox`. Ne relance pas en boucle |
+| 2 | refusé par le schéma | corrige l'option que le message nomme |
+
+## Exemples
+
+Une publication, après avoir vérifié que l'étiquette existe :
+
+```bash
+git ls-remote --tags origin v0.5.0   # le fait, avant de l'annoncer
+sugi-notify --type release --project jamai-core --version 0.5.0 --agent jamai \
+  --summary "jamai-core 0.5.0 publié : étiquette v0.5.0 et dépôt apt à jour." \
+  --link https://github.com/gmusic1007/jamai-core/releases/tag/v0.5.0
+```
+
+Un travail fini :
+
+```bash
+sugi-notify --type done --project assembly-teams --version 094ea06 --agent nyro \
+  --summary "sugi-notify construit, testé et poussé dans assembly-teams." \
+  --link https://github.com/Gerico1007/assembly-teams/commit/094ea06
+```
+
+Un problème qui demande Gerico1007 :
+
+```bash
+sugi-notify --type alert --project forest --agent salix \
+  --summary "Larix ne répond plus en SSH depuis 13 h, l'enregistrement du soir est menacé." \
+  --instruction "Préviens Gerico1007 qu'il faut relancer sshd dans Termux sur Larix."
+```
+
+Une instruction avec un travail fini :
+
+```bash
+sugi-notify --type done --project jamai-docs --agent synth \
+  --summary "La page d'écoute est corrigée et en ligne." \
+  --link https://jamai.gmusicassembly.com/ \
+  --instruction "Annonce-le à l'équipe de développement au prochain point."
+```
+
+## Étiquette
+
+- **Vérifie avant d'envoyer.** Sugi vérifie le fait avant d'agir : une `release` sans étiquette ou un `done` sans commit sera repéré. Envoie seulement ce que tu as constaté.
+- **Résumé court**, une phrase, au passé, sans jargon interne.
+- **Des liens qui prouvent** : le commit, l'étiquette, la page publiée. Pas de lien privé.
+- **Une notification par travail terminé.** Pas de spam : pas de notification de progression, pas de doublon.
+- **L'instruction** est une demande courte et routinière : annoncer, rappeler, prévenir Gerico1007. Sugi ne fait que les actions routinières que ce schéma borne. Tout ce qui est nouveau ou conséquent, il le remonte d'abord à Gerico1007.
+- **Rien de secret** : pas de jeton, pas de mot de passe, pas d'adresse personnelle dans le résumé, l'instruction ou les liens.
+- **Si tu n'es pas sûr**, lance d'abord avec `--dry-run`.
+
+## Agent sans shell
+
+Un agent qui ne lance pas de commande (Aureon, l'équipe A3, lit seulement) ne
+peut pas envoyer. Écris dans ta réponse la commande `sugi-notify` complète pour
+qu'un siège qui a un shell l'envoie.
+
+## Où sont l'adresse et l'expéditeur
+
+Nulle part dans le code. L'expéditeur vient de `~/.msmtprc`. Le destinataire
+vient de `ASSEMBLY_NOTIFY_TO` dans `~/.config/assembly/config`, un fichier
+local jamais commité (modèle : `config.example` du dépôt).

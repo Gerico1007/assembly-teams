@@ -25,6 +25,8 @@ expect 2 "project with a space"    --type done --project "a b" --summary s --dry
 expect 2 "summary too long"        --type done --project x --summary "$(printf 'a%.0s' $(seq 501))" --dry-run
 expect 2 "six links"               --type done --project x --summary s --link https://a.org --link https://a.org --link https://a.org --link https://a.org --link https://a.org --link https://a.org --dry-run
 expect 2 "missing summary"         --type done --project x --dry-run
+expect 0 "instruction, dry run"    --type done --project x --summary s --instruction "Confirme la réception." --dry-run
+expect 2 "instruction too long"    --type done --project x --summary s --instruction "$(printf 'a%.0s' $(seq 501))" --dry-run
 expect 1 "no config: kept, not sent" --type done --project x --summary s
 [ -s "$tmp/.miadi/sugi-outbox.jsonl" ] && echo "ok   outbox holds the payload" || { echo "FAIL outbox empty"; fail=1; }
 "$bin" --type release --project jamai-core --version 0.5.0 --summary "a
@@ -34,7 +36,8 @@ text = sys.stdin.read()
 subject, body = text.split("\n\n", 1)
 d = json.loads(body)
 assert subject == "Subject: [notify] release — jamai-core 0.5.0", subject
-assert list(d) == ["type","project","version","summary","links","session","agent","host","at"], list(d)
+assert list(d) == ["type","project","version","summary","links","session","agent","host","at","instruction"], list(d)
 assert d["summary"] == "a b", d["summary"]
-print("ok   subject, strict keys, summary on one line")' || fail=1
+assert d["instruction"] is None, d["instruction"]
+print("ok   subject, strict keys, summary on one line, instruction null when absent")' || fail=1
 exit $fail

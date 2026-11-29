@@ -46,6 +46,7 @@ bin/asco-launch        Codex app-server client (WebSocket JSON-RPC over the daem
 bin/asgo-notify        registry line + email, fail-silent
 bin/asgo-watch         registers team sessions and Codex threads started outside asgo
 bin/sugi-notify        agent to Sugi: one email with a strict JSON payload when work ends
+skills/sugi-notify/    the skill that teaches agents when and how to call sugi-notify
 tests/                 tests that send nothing
 systemd/               asgo-watch.service and asgo-watch.timer (every minute)
 teams/teams.json       the team table mct reads (MIADI_TEAMS_FILE)
@@ -78,7 +79,8 @@ An agent seat, Claude or Codex, calls it when it finishes something:
 
 ```bash
 sugi-notify --type release --project jamai-core --version 0.5.0 \
-  --summary "short text" --link https://example.org/release
+  --summary "short text" --link https://example.org/release \
+  [--instruction "one short line for Sugi"]
 ```
 
 | type | means |
@@ -90,19 +92,38 @@ sugi-notify --type release --project jamai-core --version 0.5.0 \
 No other type is accepted. The email's subject is
 `[notify] <type> — <project> <version>` and its body is strict JSON with
 exactly these keys: `type`, `project`, `version`, `summary`, `links` (at most
-5 http or https URLs), `session`, `agent`, `host`, `at`.
+5 http or https URLs), `session`, `agent`, `host`, `at`, `instruction`.
 
-The schema is the safety limit. An agent can only report one of these bounded
-facts, never give a free instruction. On the receiving side Sugi checks the
-fact before acting (for a release, that the tag or the repo really serves the
-version), then announces it to the team. The summary is data, at most 500
-characters on one line.
+`summary` and `links` are data, never commands. `instruction` is optional (one
+line, at most 500 characters, `null` when absent) and is the one field that
+asks Sugi to do something. The human lead allowed every agent on the host to
+use it. On the receiving side Sugi checks the facts before acting (for a
+release, that the tag or the repo really serves the version), does only
+routine actions bounded by this schema, and takes anything new or
+consequential to the human lead first.
 
 `--dry-run` prints the subject and body without sending. Exit codes: 0 sent,
 1 not sent (kept in `~/.miadi/sugi-outbox.jsonl`, retried by
 `sugi-notify --flush-outbox`), 2 refused. Each sent payload is appended to
 `~/.miadi/sugi-notify.jsonl`. The session defaults to `$MIADI_SESSION_NAME`,
 else the tmux session, and the agent to `$MIADI_AGENT`.
+
+### The skill
+
+`skills/sugi-notify/SKILL.md` teaches an agent what the bridge is, when to
+notify (`done`, `release`, `alert`), the command and the schema, examples,
+and the etiquette: one notification per finished piece of work, a short
+summary, links that prove the fact, no secrets. Install it by linking, so
+updates of the repo reach every agent:
+
+```bash
+ln -s "$PWD/skills/sugi-notify" ~/.claude/skills/sugi-notify   # Claude Code
+ln -s "$PWD/skills/sugi-notify" ~/.codex/skills/sugi-notify    # Codex
+```
+
+A Claude agent whose definition has a `tools:` list sees skills only if that
+list includes `Skill`. An agent without `Bash` can learn the skill but cannot
+send: it writes the command in its reply for a seat that has a shell.
 
 ## The pinned mct
 

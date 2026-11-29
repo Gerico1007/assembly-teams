@@ -13,12 +13,15 @@ Three types, and no others:
 
 The mail has the subject "[notify] <type> — <project> <version>" and a body
 that is strict JSON with exactly these keys:
-  {type, project, version, summary, links, session, agent, host, at}
+  {type, project, version, summary, links, session, agent, host, at,
+   instruction}
 
-The schema is the safety limit. The receiver acts only on these bounded
-facts: it checks the fact before acting (for a release, that the tag or the
-repo really serves the version) and then announces it. No field carries an
-instruction, and the summary is data, never a command.
+The schema is the limit. `summary` and `links` are data, never commands.
+`instruction` (optional, one short line, null when absent) is the one field
+that asks the receiver to do something; the human lead allowed any agent on
+this host to use it (2026-11-29). The receiver checks the facts before
+acting, does only routine actions bounded by this schema, and takes anything
+new or consequential to the human lead first.
 
 Transport and config are the ones asgo-notify uses: msmtp (~/.msmtprc, which
 also sets the sender), and the local config $ASSEMBLY_TEAMS_CONFIG, else
@@ -46,12 +49,13 @@ from email.utils import formatdate, make_msgid
 
 TYPES = ("release", "done", "alert")
 KEYS = ("type", "project", "version", "summary", "links", "session",
-        "agent", "host", "at")
+        "agent", "host", "at", "instruction")
 PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_-]{0,39}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@:+-]{0,199}$")
 LINK_RE = re.compile(r"^https?://[^\s\x00-\x1f\x7f]{1,500}$")
 SUMMARY_MAX = 500
+INSTRUCTION_MAX = 500
 LINKS_MAX = 5
 
 MIADI = os.path.expanduser("~/.miadi")
@@ -143,6 +147,10 @@ def build_payload(args, host):
     for link in links:
         if not LINK_RE.match(link):
             raise Refused("--link must be an http or https URL: %r" % link)
+    instruction = clean_text(args.instruction) or None
+    if instruction is not None and len(instruction) > INSTRUCTION_MAX:
+        raise Refused("--instruction is longer than %d characters"
+                      % INSTRUCTION_MAX)
     session = args.session or os.environ.get("MIADI_SESSION_NAME") \
         or tmux_session() or None
     agent = args.agent or os.environ.get("MIADI_AGENT") or None
@@ -159,6 +167,7 @@ def build_payload(args, host):
         "agent": agent,
         "host": host,
         "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "instruction": instruction,
     }
     assert tuple(payload) == KEYS
     return payload
@@ -238,6 +247,9 @@ def main(argv=None):
     ap.add_argument("--link", action="append",
                     help="an http or https URL; repeat it (at most %d)"
                     % LINKS_MAX)
+    ap.add_argument("--instruction",
+                    help="optional: one short line asking Sugi to do "
+                    "something (at most %d characters)" % INSTRUCTION_MAX)
     ap.add_argument("--session", help="default: $MIADI_SESSION_NAME, else "
                     "the tmux session")
     ap.add_argument("--agent", help="default: $MIADI_AGENT")
