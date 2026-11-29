@@ -1,0 +1,71 @@
+{
+ "teams": [
+  {
+   "agent_lead": "JamAI",
+   "folders": [
+    "~/compositions-jamai",
+    "~/Recordings-jamai"
+   ],
+   "human_lead": "Gerico1007",
+   "id": "A1",
+   "level": "Gerico1007's music",
+   "name": "Atelier",
+   "name_patterns": [
+    "^atelier-"
+   ]
+  },
+  {
+   "agent_lead": "Salix",
+   "folders": [
+    "~/salix/repos/gmtermux"
+   ],
+   "human_lead": "Gerico1007",
+   "id": "A2",
+   "level": "Gerico1007's devices",
+   "name": "Forest and machines",
+   "name_patterns": [
+    "^forest-"
+   ]
+  },
+  {
+   "agent_lead": "Aureon",
+   "folders": [
+    "~/salix/repos/gmusic-routine"
+   ],
+   "human_lead": "Gerico1007",
+   "id": "A3",
+   "level": "how the work reaches Gerico1007",
+   "name": "Voice and home",
+   "name_patterns": [
+    "^voice-"
+   ]
+  },
+  {
+   "agent_lead": "Nyro",
+   "folders": [
+    "~/.agents/briefs"
+   ],
+   "human_lead": "Gerico1007",
+   "id": "A4",
+   "level": "what the Assembly remembers",
+   "name": "Memory and decisions",
+   "name_patterns": [
+    "^nyro-"
+   ]
+  },
+  {
+   "agent_lead": "Synth",
+   "folders": [
+    "~"
+   ],
+   "human_lead": "Gerico1007",
+   "id": "A5",
+   "level": "finding things in the computer",
+   "name": "Archive analysis",
+   "name_patterns": [
+    "^A5-",
+    "^archive-"
+   ]
+  }
+ ]
+}

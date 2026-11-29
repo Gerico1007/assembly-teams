@@ -1,0 +1,8 @@
+{
+  "name": "assembly-teams",
+  "private": true,
+  "description": "asgo and asco: the Assembly's team launchers, built beside mct (@miadi/chronicle-tui)",
+  "dependencies": {
+    "@miadi/chronicle-tui": "0.28.0"
+  }
+}

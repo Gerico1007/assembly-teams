@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""asgo-watch: safety net for Assembly sessions launched outside asgo.
+
+Scans tmux for sessions carrying the @miadi-team tag, plus sessions named
+in ~/.miadi/primers/ that are alive in tmux. Any live team session missing
+from ~/.miadi/session-registry.jsonl is passed to asgo-notify with
+source="watcher" (which registers it and emails the configured recipient).
+
+First run after install seeds the registry with the sessions that already
+exist (source="watcher-seed", no email) so the recipient is only notified about
+genuinely new sessions from then on.
+
+Fail-silent: always exits 0; problems go to ~/.miadi/asgo-notify.log via
+asgo-notify, or are simply swallowed here.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+REGISTRY = os.path.expanduser("~/.miadi/session-registry.jsonl")
+PRIMERS = os.path.expanduser("~/.miadi/primers")
+SEED_MARK = os.path.expanduser("~/.miadi/.asgo-watch-seeded")
+CODEX_SEED_MARK = os.path.expanduser("~/.miadi/.asgo-watch-codex-seeded")
+NOTIFY = os.path.expanduser("~/.local/bin/asgo-notify")
+ASCO_LAUNCH = os.path.expanduser("~/.local/bin/asco-launch")
+CODEX_TITLE_RE = re.compile(r"^([Aa][1-5])X-")
+TEAM_AGENT = {"A1": "jamai", "A2": "salix", "A3": "aureon",
+              "A4": "nyro", "A5": "synth"}
+PRIMER_RE = re.compile(r"^(.+)-\d{14}\.md(?:\.sent)?$")
+TEAM_PREFIX_RE = re.compile(r"^([Aa][1-5])[-_]")
+
+
+def run(cmd):
+    return subprocess.run(cmd, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, timeout=30,
+                          text=True).stdout
+
+
+def tmux_sessions():
+    """{name: {"team": tag-or-"", "cwd": first pane path}}"""
+    out = run(["tmux", "list-sessions", "-F",
+               "#{session_name}\t#{@miadi-team}"])
+    sessions = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if parts and parts[0]:
+            sessions[parts[0]] = {
+                "team": parts[1] if len(parts) > 1 else "", "cwd": ""}
+    panes = run(["tmux", "list-panes", "-a", "-F",
+                 "#{session_name}\t#{pane_current_path}"])
+    for line in panes.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 2 and parts[0] in sessions \
+                and not sessions[parts[0]]["cwd"]:
+            sessions[parts[0]]["cwd"] = parts[1]
+    return sessions
+
+
+def primer_sessions():
+    names = set()
+    try:
+        for fn in os.listdir(PRIMERS):
+            m = PRIMER_RE.match(fn)
+            if m:
+                names.add(m.group(1))
+    except FileNotFoundError:
+        pass
+    return names
+
+
+def registry_sessions():
+    names = set()
+    try:
+        with open(REGISTRY) as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    try:
+                        names.add(json.loads(line).get("session"))
+                    except Exception:
+                        continue
+    except FileNotFoundError:
+        pass
+    return names
+
+
+def candidates():
+    live = tmux_sessions()
+    primers = primer_sessions()
+    found = {}
+    for name, info in live.items():
+        team = info["team"]
+        if not team and name in primers:
+            m = TEAM_PREFIX_RE.match(name)
+            if m:
+                team = m.group(1).upper()
+        if team in TEAM_AGENT:
+            found[name] = {"team": team,
+                           "agent": TEAM_AGENT[team],
+                           "cwd": info["cwd"]}
+    return found
+
+
+def notify(name, info, source, registry_only=False):
+    cmd = [NOTIFY, "--session", name, "--team", info["team"],
+           "--agent", info["agent"], "--cwd", info["cwd"],
+           "--source", source]
+    if registry_only:
+        cmd.append("--registry-only")
+    subprocess.run(cmd, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=120)
+
+
+def registry_thread_ids():
+    ids = set()
+    try:
+        with open(REGISTRY) as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    try:
+                        tid = json.loads(line).get("thread_id")
+                        if tid:
+                            ids.add(tid)
+                    except Exception:
+                        continue
+    except FileNotFoundError:
+        pass
+    return ids
+
+
+def codex_threads():
+    """Daemon threads via asco-launch --list-threads; [] on any failure."""
+    try:
+        out = subprocess.run([ASCO_LAUNCH, "--list-threads"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             timeout=60, text=True).stdout
+        rows = json.loads(out)
+        return [r for r in rows if r.get("id")]
+    except Exception:
+        return []
+
+
+def notify_codex(thread, source, registry_only=False):
+    name = thread.get("name") or thread["id"]
+    m = CODEX_TITLE_RE.match(name)
+    cmd = [NOTIFY, "--session", name, "--team",
+           m.group(1).upper() if m else "", "--agent", "codex",
+           "--cwd", thread.get("cwd") or "", "--source", source,
+           "--tool", "codex", "--thread-id", thread["id"]]
+    if registry_only:
+        cmd.append("--registry-only")
+    subprocess.run(cmd, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=120)
+
+
+def scan_codex():
+    threads = codex_threads()
+    if not threads:
+        return
+    known = registry_thread_ids()
+    seeding = not os.path.exists(CODEX_SEED_MARK)
+    for thread in sorted(threads, key=lambda t: t["id"]):
+        if thread["id"] in known:
+            continue
+        if seeding:
+            notify_codex(thread, "watcher-seed", registry_only=True)
+        else:
+            notify_codex(thread, "watcher")
+    if seeding:
+        os.makedirs(os.path.dirname(CODEX_SEED_MARK), exist_ok=True)
+        with open(CODEX_SEED_MARK, "w") as fh:
+            fh.write("seeded\n")
+
+
+def main():
+    # Flush any queued notifications first (e.g. queued while msmtp was
+    # not yet configured); cheap and silent when there is nothing to do.
+    subprocess.run([NOTIFY, "--flush-outbox"], stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=120)
+    found = candidates()
+    known = registry_sessions()
+    seeding = not os.path.exists(SEED_MARK)
+    for name in sorted(found):
+        if name in known:
+            continue
+        if seeding:
+            notify(name, found[name], "watcher-seed", registry_only=True)
+        else:
+            notify(name, found[name], "watcher")
+    if seeding:
+        os.makedirs(os.path.dirname(SEED_MARK), exist_ok=True)
+        with open(SEED_MARK, "w") as fh:
+            fh.write("seeded\n")
+    scan_codex()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        sys.exit(0)

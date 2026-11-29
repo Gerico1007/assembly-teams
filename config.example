@@ -1,0 +1,10 @@
+# assembly-teams local config. Copy to ~/.config/assembly/config
+# (or point ASSEMBLY_TEAMS_CONFIG at another file) and fill in real values.
+# The real file is never committed.
+
+# The address that receives one email per new session or thread (asgo-notify).
+# Leave it empty to only keep the registry; payloads then wait in the outbox.
+ASSEMBLY_NOTIFY_TO=notify-recipient@example.invalid
+
+# The host name written in each registry line and email. Default: the hostname.
+ASSEMBLY_HOST_LABEL=
