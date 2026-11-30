@@ -172,23 +172,35 @@ ASGO_AIDE
 # ~/.miadi/session-registry.jsonl et envoyé par courriel via asgo-notify
 # (--tool codex), en arrière-plan, sans jamais bloquer le lancement.
 asco() {
-  local dir title short out rc tid agent sandbox instr
+  local dir title short out rc tid agent sandbox instr prompt="" attach="" word
   local teams="$ASSEMBLY_TEAMS_HOME/bin/asgo-teams"
   local launch="${ASCO_LAUNCH:-$ASSEMBLY_TEAMS_HOME/bin/asco-launch}"
   local -a extra=()
   case "${1:-}" in
     -h|--help|"")
       cat <<'ASCO_AIDE'
-asco : ouvre un fil Codex dans le démon local (visible dans ChatGPT).
+asco : ouvre un fil Codex dans le démon local (visible dans ChatGPT), et
+       une session tmux du même nom où Codex suit ce fil, comme asgo.
 
 UTILISATION
-  asco <équipe> <nom-court> ["premier message"]
+  asco <équipe> <nom-court> ["premier message"] [-a]
 
 ASCO_AIDE
       printf '  <équipe>       %s — même dossier que l'"'"'équipe asgo\n' "$("$teams" choices fr)"
       cat <<'ASCO_AIDE'
   <nom-court>    sans espace; le titre complet devient <équipe>X-<nom-court>
   "premier message"  facultatif; envoyé comme premier tour du fil
+  -a             entrer dans la session tmux tout de suite. Sans -a, elle
+                 démarre en arrière-plan et tu restes où tu es.
+
+CE QUE FAIT asco
+  1. Il crée le fil Codex dans le dossier de l'équipe, avec l'agent de
+     l'équipe comme instructions, et le titre <équipe>X-<nom-court>.
+  2. Il ouvre une session tmux de ce nom, marquée de l'équipe, où
+     « codex resume » rejoint ce même fil : ce que tu y écris, l'app
+     ChatGPT le voit, et l'inverse.
+  3. Il inscrit le fil dans ~/.miadi/session-registry.jsonl et envoie
+     un courriel à l'adresse de la config.
 
 EXEMPLE
   asco A5 handle-test-261128 "Test. Ne fais rien, réponds READY."
@@ -201,6 +213,12 @@ ASCO_AIDE
     return 2
   fi
   short="${2:-}"
+  for word in "${@:3}"; do
+    case "$word" in
+      -a) attach=1 ;;
+      *)  [ -z "$prompt" ] && prompt=$word ;;
+    esac
+  done
   if [ -z "$short" ]; then
     echo "asco: il faut un nom court (asco <équipe> <nom-court>)" >&2
     return 2
@@ -218,8 +236,8 @@ ASCO_AIDE
   fi
   sandbox=$("$teams" codex-sandbox "$1")
   [ -n "$sandbox" ] && extra+=(--sandbox "$sandbox")
-  if [ -n "${3:-}" ]; then
-    out=$("$launch" --title "$title" --cwd "$dir" "${extra[@]}" --prompt "$3")
+  if [ -n "$prompt" ]; then
+    out=$("$launch" --title "$title" --cwd "$dir" "${extra[@]}" --prompt "$prompt")
   else
     out=$("$launch" --title "$title" --cwd "$dir" "${extra[@]}")
   fi
@@ -236,6 +254,15 @@ ASCO_AIDE
   # Backgrounded and fail-silent: never breaks or delays the launch.
   if [ -n "$tid" ] && command -v asgo-notify >/dev/null 2>&1; then
     ( asgo-notify --session "$title" --team "$1" --agent codex --cwd "$dir" --source asco --tool codex --thread-id "$tid" >/dev/null 2>&1 & )
+  fi
+  # Same as asgo: a tmux session named after the thread, on the team, where the
+  # Codex terminal joins that thread through Codex's shared background server
+  # (codex resume runs through it unless --no-daemon), so the session and the
+  # ChatGPT app show one thread.
+  if [ -n "$tid" ]; then
+    MIADI_TEAMS_FILE=~/.config/assembly/teams.json \
+      mct new "$1" "$title" --cwd "$dir" --launch "codex resume $tid" --no-name -d ${attach:+-a} \
+      || echo "asco: le fil existe, mais pas sa session tmux $title" >&2
   fi
   return 0
 }

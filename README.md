@@ -6,9 +6,11 @@ teams (A1 to A5).
 - `asgo <team> <session> ["first message"]` opens a tmux session with a Claude
   Code agent of that team, open to Remote Control, and pastes the first message
   once the agent is ready.
-- `asco <team> <short-name> ["first message"]` opens a Codex thread in the
-  local Codex app-server daemon, so it shows in the ChatGPT app. Its title is
-  `<team>X-<short-name>`.
+- `asco <team> <short-name> ["first message"] [-a]` opens a Codex thread in
+  the local Codex app-server daemon, so it shows in the ChatGPT app. Its title
+  is `<team>X-<short-name>`. Like `asgo`, it also opens a tmux session of that
+  name, on the team, where `codex resume <thread>` joins the same thread
+  through Codex's shared background server. `-a` enters it.
 - Both record each new session or thread in `~/.miadi/session-registry.jsonl`
   and send one email about it (`asgo-notify`). A watcher (`asgo-watch`, a
   systemd user timer) catches team sessions started some other way.

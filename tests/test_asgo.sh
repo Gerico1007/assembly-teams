@@ -50,6 +50,10 @@ grep -q -- "--sandbox read-only --prompt hello" "$calls" && ok "asco A3: read-on
 asco A1 short1 >/dev/null 2>&1; settle
 grep -q -- "--instructions-file " "$calls" && ! grep -q -- "--sandbox" "$calls" && ok "asco A1: persona, no sandbox override" || { bad "asco A1"; cat "$calls"; }
 grep -q -- "--tool codex --thread-id t-1" "$bells" && ok "asco rings the bell with the thread id" || bad "asco: no bell"
+grep -q -- "^mct new A1 A1X-short1 --cwd $("$teams" home A1) --launch codex resume t-1 --no-name -d$" "$calls" && ok "asco opens tmux session A1X-short1 on A1 with codex resume of the thread" || { bad "asco tmux"; cat "$calls"; }
+: > "$calls"
+asco A5 talk "hello" -a >/dev/null 2>&1; settle
+grep -q -- "--prompt hello" "$calls" && grep -q -- "^mct new A5 A5X-talk .* --no-name -d -a$" "$calls" && ok "asco -a: prompt kept, session entered" || { bad "asco -a"; cat "$calls"; }
 
 # M8: asgo chooses the Claude session id, mct gets it, the bell records it
 : > "$calls"; : > "$bells"
