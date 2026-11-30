@@ -7,7 +7,7 @@ for the Deep Diver notebook that explains it.
 
 Sources it rests on: [README.md](../../README.md),
 [TESTED.md](../../TESTED.md),
-[skills/sugi-notify/SKILL.md](../../skills/sugi-notify/SKILL.md).
+[skills/email-notify/SKILL.md](../../skills/email-notify/SKILL.md).
 
 ## The ask
 
@@ -40,14 +40,15 @@ any agent tells Sugi, by email, that a piece of work is finished.
    fail-silent, so a notification problem never stops a launch.
    `asgo-watch`, a systemd user timer, registers team sessions started some
    other way.
-5. **The agent → Sugi bridge.** `sugi-notify` sends one email whose body is
+5. **The agent → agent bridge.** `email-notify` (named `email-notify` until
+   the evening of 2026-11-29: Sugi is the agent that receives, not the tool) sends one email whose body is
    strict JSON with ten keys: `type`, `project`, `version`, `summary`,
    `links`, `session`, `agent`, `host`, `at`, `instruction`. Three types
    only: `release`, `done`, `alert`. The schema bounds what an agent can say.
    `instruction` is optional, one line, and is the one field that asks Sugi to
    act. Sugi checks the facts before acting, does only routine actions, and
    takes anything new or consequential to the human lead first.
-6. **The skill.** `skills/sugi-notify/SKILL.md` teaches agents when to
+6. **The skill.** `skills/email-notify/SKILL.md` teaches agents when to
    notify, the command, the schema, examples, and the etiquette: one
    notification per finished piece of work, a short summary, links that prove
    the fact, nothing secret.
@@ -59,12 +60,12 @@ What exists and was tested, with its commit:
 | commit | what landed | evidence |
 |---|---|---|
 | `2faa551` | S1: `shell/asgo.sh` (`asgo`, `asco`), `bin/asco-launch`, `bin/asgo-notify`, `bin/asgo-watch`, the two systemd units, `teams/teams.json`, the pin, `config.example` | each file diffed against the copy running on the host: only scrubbed lines differ. `asgo-notify` sent a test notification reading the config, and kept the payload in its outbox when the config was missing |
-| `094ea06` | `bin/sugi-notify` and `tests/test_sugi_notify.sh` | first real send accepted by the SMTP server (`250`) |
+| `094ea06` | `bin/sugi-notify` and its tests, since renamed `bin/email-notify` and `tests/test_email_notify.sh` | first real send accepted by the SMTP server (`250`) |
 | `0995e9d` | the skill, the `instruction` field | 15 test checks pass without sending. Claude agents see the skill once `Skill` is in their tool list. The Codex app-server lists it as a user skill, enabled |
 | `7f6216b` | `TESTED.md` entries | second real send accepted (`250`), with an instruction asking Sugi to confirm receipt |
 
 What runs from the repo on the maintainer's host today: `asgo-notify` and
-`sugi-notify` (linked into `~/.local/bin`), and the skill (linked into
+`email-notify` (linked into `~/.local/bin`), and the skill (linked into
 `~/.claude/skills` and `~/.codex/skills`), so a push reaches them at once.
 
 What still runs from outside the repo: the `asgo` and `asco` functions are
@@ -85,14 +86,14 @@ Later the same day, commit `ea099a4`:
 | S5 | `asgo … --dry-run` no longer registers or mails a session that never started | the S1 version rang the bell on `--dry-run`, this one does not |
 
 Tests in `tests/`, none of which starts a session or sends mail: 9 checks
-for the table, 15 for the launchers, 15 for `sugi-notify`.
+for the table, 15 for the launchers, 15 for `email-notify`.
 
 Known limits, not fixed yet:
 
 - `teams/teams.json` in the repo writes folders as `~/…`, but mct compares
   folders as absolute paths. The install step will write the expanded copy
   that `asgo-teams render` prints.
-- `asgo-notify` and `sugi-notify` each carry the same small config reader.
+- `asgo-notify` and `email-notify` each carry the same small config reader.
 - The Codex CLI is not pinned: its installer picks its own release.
 - The repo has no LICENSE file yet.
 
@@ -118,4 +119,4 @@ about to clone or fork the repo. Then an Interactive report that names both.
 
 1. What does a collaborator need to clone and run `asgo` and `asco` on their own machine, and what in the repo is still tied to the maintainer's host?
 2. How does the repo hold mct at a tested version, and how is an upgrade proven before it reaches the seats?
-3. What can an agent do with `sugi-notify`, and what limits what it can ask Sugi to do?
+3. What can an agent do with `email-notify`, and what limits what it can ask Sugi to do?

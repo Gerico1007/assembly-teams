@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# sugi-notify: the schema accepts the three types and refuses the rest.
+# email-notify: the schema accepts the three types and refuses the rest.
 # Sends nothing: HOME and the config point at an empty temporary folder.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-bin="$here/bin/sugi-notify"
+bin="$here/bin/email-notify"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp" ASSEMBLY_TEAMS_CONFIG="$tmp/none"
@@ -28,7 +28,7 @@ expect 2 "missing summary"         --type done --project x --dry-run
 expect 0 "instruction, dry run"    --type done --project x --summary s --instruction "Confirme la réception." --dry-run
 expect 2 "instruction too long"    --type done --project x --summary s --instruction "$(printf 'a%.0s' $(seq 501))" --dry-run
 expect 1 "no config: kept, not sent" --type done --project x --summary s
-[ -s "$tmp/.miadi/sugi-outbox.jsonl" ] && echo "ok   outbox holds the payload" || { echo "FAIL outbox empty"; fail=1; }
+[ -s "$tmp/.miadi/email-outbox.jsonl" ] && echo "ok   outbox holds the payload" || { echo "FAIL outbox empty"; fail=1; }
 "$bin" --type release --project jamai-core --version 0.5.0 --summary "a
 b" --dry-run | python3 -c '
 import sys, json

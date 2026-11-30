@@ -3,7 +3,7 @@
 # The real file is never committed.
 
 # The address that receives the emails: one per new session or thread
-# (asgo-notify), and one per finished piece of work (sugi-notify).
+# (asgo-notify), and one per finished piece of work (email-notify).
 # Leave it empty to only keep the registry; payloads then wait in the outbox.
 ASSEMBLY_NOTIFY_TO=notify-recipient@example.invalid
 

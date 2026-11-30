@@ -1,18 +1,20 @@
 ---
-name: sugi-notify
-description: Prévenir Sugi par courriel quand un travail se termine, avec `sugi-notify`. Utiliser à la fin d'un travail fini (done), après une publication (release, une étiquette, un paquet, un site) ou quand un problème demande Gerico1007 (alert), et pour passer une courte instruction à Sugi. Triggers on "notify Sugi", "préviens Sugi", "dis-le à Sugi", "announce the release", "sugi-notify", "c'est publié", "travail terminé", "alert Gerico1007".
+name: email-notify
+description: Prévenir Sugi (l'agent qui reçoit les courriels) quand un travail se termine, avec `email-notify`. Utiliser à la fin d'un travail fini (done), après une publication (release, une étiquette, un paquet, un site) ou quand un problème demande Gerico1007 (alert), et pour passer une courte instruction à Sugi. Triggers on "notify Sugi", "préviens Sugi", "dis-le à Sugi", "announce the release", "email-notify", "sugi-notify", "c'est publié", "travail terminé", "alert Gerico1007".
 ---
 
-# sugi-notify : prévenir Sugi quand un travail se termine
+# email-notify : prévenir Sugi quand un travail se termine
 
-`sugi-notify` envoie à Sugi un courriel dont le corps est un JSON strict. Sugi
+`email-notify` envoie à Sugi un courriel dont le corps est un JSON strict. Sugi
 le lit, vérifie le fait, puis l'annonce à l'équipe de développement. C'est le
 pont de n'importe quel agent sur cet hôte (siège Claude ou fil Codex) vers
 Sugi, à la fin d'un travail. Le lancement d'une session, lui, est déjà annoncé
 par `asgo-notify` : ne le refais pas.
 
-L'outil vit dans le dépôt `assembly-teams` (`bin/sugi-notify`) et il est sur
-le `PATH` (`~/.local/bin/sugi-notify`).
+L'outil vit dans le dépôt `assembly-teams` (`bin/email-notify`) et il est sur
+le `PATH` (`~/.local/bin/email-notify`). Il s'appelait `sugi-notify` jusqu'au
+29 novembre 2026 : Sugi est le nom de l'agent qui reçoit, pas celui de
+l'outil.
 
 ## Quand notifier
 
@@ -34,7 +36,7 @@ Une notification par travail terminé.
 ## La commande
 
 ```bash
-sugi-notify --type <release|done|alert> --project <nom> [--version <version>] \
+email-notify --type <release|done|alert> --project <nom> [--version <version>] \
   --summary "<une phrase courte>" [--link <URL>]... [--instruction "<une ligne>"] \
   [--session <nom>] [--agent <nom>] [--dry-run]
 ```
@@ -74,7 +76,7 @@ exactement ce JSON, toujours avec ces dix clés :
 | code | sens | que faire |
 |---|---|---|
 | 0 | envoyé | la commande affiche le sujet, le Message-ID et le JSON. Cite le Message-ID dans ta réponse |
-| 1 | pas envoyé, gardé dans `~/.miadi/sugi-outbox.jsonl` | dis-le dans ta réponse. Plus tard, `sugi-notify --flush-outbox`. Ne relance pas en boucle |
+| 1 | pas envoyé, gardé dans `~/.miadi/email-outbox.jsonl` | dis-le dans ta réponse. Plus tard, `email-notify --flush-outbox`. Ne relance pas en boucle |
 | 2 | refusé par le schéma | corrige l'option que le message nomme |
 
 ## Exemples
@@ -83,7 +85,7 @@ Une publication, après avoir vérifié que l'étiquette existe :
 
 ```bash
 git ls-remote --tags origin v0.5.0   # le fait, avant de l'annoncer
-sugi-notify --type release --project jamai-core --version 0.5.0 --agent jamai \
+email-notify --type release --project jamai-core --version 0.5.0 --agent jamai \
   --summary "jamai-core 0.5.0 publié : étiquette v0.5.0 et dépôt apt à jour." \
   --link https://github.com/gmusic1007/jamai-core/releases/tag/v0.5.0
 ```
@@ -91,15 +93,15 @@ sugi-notify --type release --project jamai-core --version 0.5.0 --agent jamai \
 Un travail fini :
 
 ```bash
-sugi-notify --type done --project assembly-teams --version 094ea06 --agent nyro \
-  --summary "sugi-notify construit, testé et poussé dans assembly-teams." \
+email-notify --type done --project assembly-teams --version 094ea06 --agent nyro \
+  --summary "email-notify construit, testé et poussé dans assembly-teams." \
   --link https://github.com/Gerico1007/assembly-teams/commit/094ea06
 ```
 
 Un problème qui demande Gerico1007 :
 
 ```bash
-sugi-notify --type alert --project forest --agent salix \
+email-notify --type alert --project forest --agent salix \
   --summary "Larix ne répond plus en SSH depuis 13 h, l'enregistrement du soir est menacé." \
   --instruction "Préviens Gerico1007 qu'il faut relancer sshd dans Termux sur Larix."
 ```
@@ -107,7 +109,7 @@ sugi-notify --type alert --project forest --agent salix \
 Une instruction avec un travail fini :
 
 ```bash
-sugi-notify --type done --project jamai-docs --agent synth \
+email-notify --type done --project jamai-docs --agent synth \
   --summary "La page d'écoute est corrigée et en ligne." \
   --link https://jamai.gmusicassembly.com/ \
   --instruction "Annonce-le à l'équipe de développement au prochain point."
@@ -126,7 +128,7 @@ sugi-notify --type done --project jamai-docs --agent synth \
 ## Agent sans shell
 
 Un agent qui ne lance pas de commande (Aureon, l'équipe A3, lit seulement) ne
-peut pas envoyer. Écris dans ta réponse la commande `sugi-notify` complète pour
+peut pas envoyer. Écris dans ta réponse la commande `email-notify` complète pour
 qu'un siège qui a un shell l'envoie.
 
 ## Où sont l'adresse et l'expéditeur

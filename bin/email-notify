@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""sugi-notify: tell Sugi, by email, that an agent finished something.
+"""email-notify: tell the receiving agent, by email, that an agent finished something.
+
+On the maintainer's host the receiving agent is Sugi. Who receives the mail
+is the local config's choice (ASSEMBLY_NOTIFY_TO), not this command's.
+Renamed from sugi-notify on 2026-11-29.
 
 Any agent seat (Claude or Codex) calls it when a piece of work ENDS:
 
-  sugi-notify --type release --project jamai-core --version 0.5.0 \\
+  email-notify --type release --project jamai-core --version 0.5.0 \\
       --summary "short text" --link https://example.org/release
 
 Three types, and no others:
@@ -30,9 +34,9 @@ also sets the sender), and the local config $ASSEMBLY_TEAMS_CONFIG, else
   ASSEMBLY_HOST_LABEL  the host name in the payload (default: hostname)
 
 Exit codes: 0 sent (or printed with --dry-run), 1 not sent (kept in
-~/.miadi/sugi-outbox.jsonl, retried by --flush-outbox), 2 refused by the
+~/.miadi/email-outbox.jsonl, retried by --flush-outbox), 2 refused by the
 schema or the command line. Every sent payload is appended to
-~/.miadi/sugi-notify.jsonl.
+~/.miadi/email-notify.jsonl.
 """
 import argparse
 import fcntl
@@ -59,9 +63,9 @@ INSTRUCTION_MAX = 500
 LINKS_MAX = 5
 
 MIADI = os.path.expanduser("~/.miadi")
-LEDGER = os.path.join(MIADI, "sugi-notify.jsonl")
-OUTBOX = os.path.join(MIADI, "sugi-outbox.jsonl")
-LOG = os.path.join(MIADI, "sugi-notify.log")
+LEDGER = os.path.join(MIADI, "email-notify.jsonl")
+OUTBOX = os.path.join(MIADI, "email-outbox.jsonl")
+LOG = os.path.join(MIADI, "email-notify.log")
 MSMTPRC = os.path.expanduser("~/.msmtprc")
 CONFIG = os.environ.get("ASSEMBLY_TEAMS_CONFIG") or os.path.expanduser(
     "~/.config/assembly/config")
@@ -238,8 +242,8 @@ def flush_outbox(to_addr):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="sugi-notify",
-        description="Tell Sugi by email that an agent finished something.")
+        prog="email-notify",
+        description="Tell the receiving agent by email that an agent finished something.")
     ap.add_argument("--type", choices=TYPES)
     ap.add_argument("--project")
     ap.add_argument("--version")
@@ -248,7 +252,7 @@ def main(argv=None):
                     help="an http or https URL; repeat it (at most %d)"
                     % LINKS_MAX)
     ap.add_argument("--instruction",
-                    help="optional: one short line asking Sugi to do "
+                    help="optional: one short line asking the receiver to do "
                     "something (at most %d characters)" % INSTRUCTION_MAX)
     ap.add_argument("--session", help="default: $MIADI_SESSION_NAME, else "
                     "the tmux session")
@@ -265,17 +269,17 @@ def main(argv=None):
 
     if args.flush_outbox:
         sent, kept = flush_outbox(to_addr)
-        print("sugi-notify: outbox %d sent, %d kept" % (sent, kept))
+        print("email-notify: outbox %d sent, %d kept" % (sent, kept))
         return 0 if kept == 0 else 1
 
     if not args.type or not args.project:
         ap.print_usage(sys.stderr)
-        print("sugi-notify: --type and --project are required", file=sys.stderr)
+        print("email-notify: --type and --project are required", file=sys.stderr)
         return 2
     try:
         payload = build_payload(args, host)
     except Refused as exc:
-        print("sugi-notify: refused: %s" % exc, file=sys.stderr)
+        print("email-notify: refused: %s" % exc, file=sys.stderr)
         return 2
 
     if args.dry_run:
@@ -294,12 +298,12 @@ def main(argv=None):
     if problem is not None:
         append_jsonl(OUTBOX, payload)
         log("NOT SENT %s: %s (kept in outbox)" % (subject_of(payload), problem))
-        print("sugi-notify: not sent (%s); kept in %s, retry with "
+        print("email-notify: not sent (%s); kept in %s, retry with "
               "--flush-outbox" % (problem, OUTBOX), file=sys.stderr)
         return 1
     append_jsonl(LEDGER, payload)
     log("sent %s %s" % (subject_of(payload), msg["Message-ID"]))
-    print("sugi-notify: sent %s" % subject_of(payload))
+    print("email-notify: sent %s" % subject_of(payload))
     print("Message-ID: %s" % msg["Message-ID"])
     print(json.dumps(payload, ensure_ascii=False))
     return 0

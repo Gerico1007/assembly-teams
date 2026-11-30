@@ -36,3 +36,7 @@ adds a dated entry below, with the test session that proved it.
 - S5: the `2faa551` version rang the bell for `asgo A2 s-dry --dry-run`. This version does not.
 - S3: with `teams/README.md` beside the live table, `mct list` shows a summary for each of the five teams and `mct A3` prints its section.
 - `tests/test_teams.sh` (9 checks, including the pinned mct reading a summary for each team), `tests/test_asgo.sh` (15), `tests/test_sugi_notify.sh` (15): all pass.
+
+## 2026-11-29 evening, sugi-notify renamed email-notify
+
+Gerico1007: Sugi is the name of the agent that receives, not of the tool. `bin/sugi-notify` is now `bin/email-notify`, `skills/sugi-notify/` is `skills/email-notify/`, `tests/test_sugi_notify.sh` is `tests/test_email_notify.sh`. The payload, the subject and the config are unchanged. The ledger, outbox and log in `~/.miadi/` are named `email-notify.jsonl`, `email-outbox.jsonl` and `email-notify.log`. The entries above keep the old name, as it was then. `tests/test_email_notify.sh`: 15 checks pass.

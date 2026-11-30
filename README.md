@@ -12,8 +12,8 @@ teams (A1 to A5).
 - Both record each new session or thread in `~/.miadi/session-registry.jsonl`
   and send one email about it (`asgo-notify`). A watcher (`asgo-watch`, a
   systemd user timer) catches team sessions started some other way.
-- `sugi-notify` is the bridge from any agent to Sugi when a piece of work
-  ends: a release, a finished task, or an alert for the human lead.
+- `email-notify` is the bridge from any agent to the agent that receives
+  the emails (Sugi, on the maintainer's host) when a piece of work ends: a release, a finished task, or an alert for the human lead.
 
 The help printed by `asgo` and `asco` is in French.
 
@@ -45,8 +45,8 @@ shell/asgo.sh          asgo() and asco(), sourced from ~/.bashrc
 bin/asco-launch        Codex app-server client (WebSocket JSON-RPC over the daemon's unix socket)
 bin/asgo-notify        registry line + email, fail-silent
 bin/asgo-watch         registers team sessions and Codex threads started outside asgo
-bin/sugi-notify        agent to Sugi: one email with a strict JSON payload when work ends
-skills/sugi-notify/    the skill that teaches agents when and how to call sugi-notify
+bin/email-notify       agent to agent: one email with a strict JSON payload when work ends
+skills/email-notify/   the skill that teaches agents when and how to call email-notify
 tests/                 tests that send nothing
 systemd/               asgo-watch.service and asgo-watch.timer (every minute)
 bin/asgo-teams         the one reader of the team table: ids, agent, folder, help, render
@@ -69,20 +69,20 @@ chmod 600 ~/.config/assembly/config
 
 | key | used by | meaning |
 |---|---|---|
-| `ASSEMBLY_NOTIFY_TO` | `asgo-notify`, `sugi-notify` | the address that receives one email per new session or thread. Empty: the payload waits in `~/.miadi/asgo-outbox.jsonl` |
-| `ASSEMBLY_HOST_LABEL` | `asgo-notify`, `sugi-notify` | the host name in each registry line and email. Empty: the hostname |
+| `ASSEMBLY_NOTIFY_TO` | `asgo-notify`, `email-notify` | the address that receives one email per new session or thread. Empty: the payload waits in `~/.miadi/asgo-outbox.jsonl` |
+| `ASSEMBLY_HOST_LABEL` | `asgo-notify`, `email-notify` | the host name in each registry line and email. Empty: the hostname |
 
 `ASSEMBLY_TEAMS_CONFIG` names another file. Mail goes through msmtp
 (`~/.msmtprc`, not part of this repo).
 
-## sugi-notify: agent to Sugi
+## email-notify: agent to agent, by email
 
 An agent seat, Claude or Codex, calls it when it finishes something:
 
 ```bash
-sugi-notify --type release --project jamai-core --version 0.5.0 \
+email-notify --type release --project jamai-core --version 0.5.0 \
   --summary "short text" --link https://example.org/release \
-  [--instruction "one short line for Sugi"]
+  [--instruction "one short line for the receiver"]
 ```
 
 | type | means |
@@ -98,29 +98,29 @@ exactly these keys: `type`, `project`, `version`, `summary`, `links` (at most
 
 `summary` and `links` are data, never commands. `instruction` is optional (one
 line, at most 500 characters, `null` when absent) and is the one field that
-asks Sugi to do something. The human lead allowed every agent on the host to
-use it. On the receiving side Sugi checks the facts before acting (for a
+asks the receiver to do something. The human lead allowed every agent on the host to
+use it. On the receiving side the agent (Sugi, here) checks the facts before acting (for a
 release, that the tag or the repo really serves the version), does only
 routine actions bounded by this schema, and takes anything new or
 consequential to the human lead first.
 
 `--dry-run` prints the subject and body without sending. Exit codes: 0 sent,
-1 not sent (kept in `~/.miadi/sugi-outbox.jsonl`, retried by
-`sugi-notify --flush-outbox`), 2 refused. Each sent payload is appended to
-`~/.miadi/sugi-notify.jsonl`. The session defaults to `$MIADI_SESSION_NAME`,
+1 not sent (kept in `~/.miadi/email-outbox.jsonl`, retried by
+`email-notify --flush-outbox`), 2 refused. Each sent payload is appended to
+`~/.miadi/email-notify.jsonl`. The session defaults to `$MIADI_SESSION_NAME`,
 else the tmux session, and the agent to `$MIADI_AGENT`.
 
 ### The skill
 
-`skills/sugi-notify/SKILL.md` teaches an agent what the bridge is, when to
+`skills/email-notify/SKILL.md` teaches an agent what the bridge is, when to
 notify (`done`, `release`, `alert`), the command and the schema, examples,
 and the etiquette: one notification per finished piece of work, a short
 summary, links that prove the fact, no secrets. Install it by linking, so
 updates of the repo reach every agent:
 
 ```bash
-ln -s "$PWD/skills/sugi-notify" ~/.claude/skills/sugi-notify   # Claude Code
-ln -s "$PWD/skills/sugi-notify" ~/.codex/skills/sugi-notify    # Codex
+ln -s "$PWD/skills/email-notify" ~/.claude/skills/email-notify   # Claude Code
+ln -s "$PWD/skills/email-notify" ~/.codex/skills/email-notify    # Codex
 ```
 
 A Claude agent whose definition has a `tools:` list sees skills only if that
@@ -153,7 +153,7 @@ Not yet:
 - There is no install script yet.
 
 Tests, none of which starts a session or sends mail: `tests/test_teams.sh`,
-`tests/test_asgo.sh`, `tests/test_sugi_notify.sh`.
+`tests/test_asgo.sh`, `tests/test_email_notify.sh`.
 
 ## Requirements
 
