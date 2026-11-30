@@ -79,6 +79,21 @@ chmod 600 ~/.config/assembly/config
 `ASSEMBLY_TEAMS_CONFIG` names another file. Mail goes through msmtp
 (`~/.msmtprc`, not part of this repo).
 
+## Drafts: asdraft and asxdraft
+
+`asdraft` prepares an `asgo` line without sending it, like `mctdraft` does for
+mct. It opens a tmux session of its own, `asdraft-<yyMMddHHmm>`, and types
+`asgo A` with `-<yyMMddHHmm>` after the cursor, no Enter: write the team's
+digit, a space and the name (`asgo A1 atelier-topic-2611292211`), then Enter
+starts the team's session. `asxdraft` does the same with an `asco` line, for a
+Codex thread. Until then tide keeps the unsent line, across a reboot too
+(`tide drafts list`). `-d` creates the draft without entering it.
+
+Every `asgo` launch chooses the Claude session id before the start, and the
+registry line holds it as `claude_session_id`: the draft's id when `asdraft`
+prepared the line, else a new one. A Codex thread gets its id when the daemon
+creates it.
+
 ## The team agents
 
 Each team names an `agent` in `teams/teams.json`. Its file is
@@ -172,7 +187,8 @@ table: `asgo`, `asco` and `asgo-watch` read `teams/teams.json` through
 `teams/README.md`, shown by `mct list` and `asgo --help`), S5 (`asgo …
 --dry-run` no longer registers or mails a session that never started), the
 team agents in `agents/` as templates, with their persona given to Codex
-threads too.
+threads too, the drafts (`asdraft`, `asxdraft`) and the session id chosen at
+each `asgo` launch.
 
 Not yet:
 

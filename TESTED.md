@@ -51,3 +51,8 @@ Gerico1007: Sugi is the name of the agent that receives, not of the tool. `bin/s
 
 - `bin/asgo-agents install <agent>` writes the rendered agent to `~/.claude/agents/<agent>.md` (mode 600), and `asgo` runs it at each launch. A copy edited by hand since the last install stops it (exit 3) and stays as it is. `tests/test_agents.sh`: 17 checks, `tests/test_asgo.sh`: 23, both in a throwaway home.
 - On the maintainer's host: install of the five agents left every live file byte for byte as it was (same sha256), and recorded the baseline in `~/.local/state/assembly-teams/agents/`.
+
+## 2026-11-29 night, asdraft, asxdraft and the session id at launch
+
+- `tests/test_asgo.sh` (32 checks, stand-ins, a throwaway home): `asgo` gives mct a new session id and the bell the same one, keeps a draft's id, replaces an id already used, and `asgo-notify` writes `claude_session_id` in the registry. `asdraft -d` and `asxdraft -d` create their session, type the line and put the cursor before the minute, and stay detached.
+- On the maintainer's host, with tmux: `asdraft -d` and `asxdraft -d` created `asdraft-2611292211` (with its `MIADI_DRAFT_SESSION_ID`) and `asxdraft-2611292211` (none), typed `asgo A-2611292211` and `asco A-2611292211` with the cursor right after `A`, and `tide drafts list` shows both lines as parked.

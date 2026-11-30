@@ -233,6 +233,8 @@ def main():
     ap.add_argument("--source", default="asgo")
     ap.add_argument("--tool", default="claude", choices=["claude", "codex"],
                     help="which worker created the handle (default claude)")
+    ap.add_argument("--claude-session-id", default="",
+                    help="the Claude session id asgo chose for the seat")
     ap.add_argument("--thread-id", default="",
                     help="Codex thread id (the handle when --tool codex)")
     ap.add_argument("--test", action="store_true")
@@ -269,6 +271,8 @@ def main():
         }
         if args.tool == "codex" and args.thread_id:
             payload["thread_id"] = args.thread_id
+        if args.tool == "claude" and args.claude_session_id:
+            payload["claude_session_id"] = args.claude_session_id
             payload["remote_name"] = args.thread_id
         if args.test:
             payload["test"] = True

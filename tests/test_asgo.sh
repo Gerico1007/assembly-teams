@@ -12,7 +12,7 @@ mkdir -p "$HOME"
 printf '%s\n' ASSEMBLY_LEAD_NAME=Lead ASSEMBLY_LEAD_ID=lead ASSEMBLY_OWNER_NAME=Owner \
   ASSEMBLY_EMOTION_RENDER_TOKEN=test-token ASSEMBLY_STUDIO_ROOT=/studio > "$ASSEMBLY_TEAMS_CONFIG"
 calls="$tmp/calls" bells="$tmp/bells"
-mct()         { printf 'mct %s\n' "$*" >> "$calls"; }
+mct()         { printf 'mct %s\n' "$*" >> "$calls"; printf '%s\n' "${MIADI_DRAFT_SESSION_ID:-}" > "$tmp/sid"; }
 asco-launch() { printf 'asco-launch %s\n' "$*" >> "$calls"; printf '{"threadId": "t-1"}'; }
 asgo-notify() { printf 'bell %s\n' "$*" >> "$bells"; }
 source "$here/shell/asgo.sh"
@@ -50,6 +50,35 @@ grep -q -- "--sandbox read-only --prompt hello" "$calls" && ok "asco A3: read-on
 asco A1 short1 >/dev/null 2>&1; settle
 grep -q -- "--instructions-file " "$calls" && ! grep -q -- "--sandbox" "$calls" && ok "asco A1: persona, no sandbox override" || { bad "asco A1"; cat "$calls"; }
 grep -q -- "--tool codex --thread-id t-1" "$bells" && ok "asco rings the bell with the thread id" || bad "asco: no bell"
+
+# M8: asgo chooses the Claude session id, mct gets it, the bell records it
+: > "$calls"; : > "$bells"
+asgo A4 s-sid >/dev/null 2>&1; settle
+sid=$(cat "$tmp/sid")
+[[ $sid =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] && ok "asgo gives mct a new session id" || bad "no session id: $sid"
+grep -q -- "--claude-session-id $sid" "$bells" && ok "the bell gets the same id" || bad "bell without the id"
+: > "$bells"
+MIADI_DRAFT_SESSION_ID=11111111-2222-3333-4444-555555555555 asgo A4 s-draft >/dev/null 2>&1; settle
+[ "$(cat "$tmp/sid")" = 11111111-2222-3333-4444-555555555555 ] && ok "a draft's session id is kept" || bad "draft id not kept"
+mkdir -p "$HOME/.claude/projects/p" && : > "$HOME/.claude/projects/p/11111111-2222-3333-4444-555555555555.jsonl"
+MIADI_DRAFT_SESSION_ID=11111111-2222-3333-4444-555555555555 asgo A4 s-used >/dev/null 2>&1; settle
+[ "$(cat "$tmp/sid")" != 11111111-2222-3333-4444-555555555555 ] && ok "a session id already used is replaced" || bad "used id reused"
+
+# the real bell records the id (registry only: nothing is mailed)
+"$here/bin/asgo-notify" --session s-reg --team A4 --agent nyro --cwd "$HOME" --source test --claude-session-id "$sid" --registry-only
+grep -q "\"claude_session_id\": \"$sid\"" "$HOME/.miadi/session-registry.jsonl" && ok "asgo-notify writes claude_session_id in the registry" || bad "registry without claude_session_id"
+
+# asdraft and asxdraft, with a stand-in tmux: nothing is created
+tmuxlog="$tmp/tmux"
+tmux() { printf 'tmux %s\n' "$*" >> "$tmuxlog"; case "$1" in has-session) return 1 ;; capture-pane) printf '$ \n' ;; esac; return 0; }
+unset TMUX
+: > "$tmuxlog"; asdraft -d >/dev/null; python3 -c 'import time; time.sleep(0.8)'
+grep -q -- "new-session -d -s asdraft-[0-9]\{10\} -e MIADI_DRAFT_SESSION_ID=" "$tmuxlog" && ok "asdraft: session asdraft-<minute> with its session id" || { bad "asdraft session"; cat "$tmuxlog"; }
+grep -q -- "send-keys -t =asdraft-[0-9]\{10\}: -l asgo A-[0-9]\{10\}" "$tmuxlog" && grep -q -- "-N 11 Left" "$tmuxlog" && ok "asdraft: types 'asgo A' and puts the cursor before -<minute>" || { bad "asdraft typing"; cat "$tmuxlog"; }
+! grep -q -- "attach\|switch-client" "$tmuxlog" && ok "asdraft -d stays here" || bad "asdraft -d attached"
+: > "$tmuxlog"; asxdraft -d >/dev/null; python3 -c 'import time; time.sleep(0.8)'
+grep -q -- "new-session -d -s asxdraft-[0-9]\{10\}$" "$tmuxlog" && grep -q -- "-l asco A-[0-9]\{10\}" "$tmuxlog" && ok "asxdraft: session asxdraft-<minute>, 'asco A' typed, no Claude id" || { bad "asxdraft"; cat "$tmuxlog"; }
+unset -f tmux
 
 help=$(asgo --help)
 for id in $("$teams" ids); do printf '%s' "$help" | grep -q "^  $id  " || bad "help lacks $id"; done
