@@ -82,11 +82,15 @@ chmod 600 ~/.config/assembly/config
 ## Drafts: asdraft and asxdraft
 
 `asdraft` prepares an `asgo` line without sending it, like `mctdraft` does for
-mct. It opens a tmux session of its own, `asdraft-<yyMMddHHmm>`, and types
-`asgo A` with `-<yyMMddHHmm>` after the cursor, no Enter: write the team's
-digit, a space and the name (`asgo A1 atelier-topic-2611292211`), then Enter
-starts the team's session. `asxdraft` does the same with an `asco` line, for a
-Codex thread. Until then tide keeps the unsent line, across a reboot too
+mct. It opens a tmux session of its own and types the start of the line with
+`-<yyMMddHHmm>` after the cursor, no Enter:
+
+- `asdraft A1` types `asgo A1 A1-`: write the topic, and the line becomes
+  `asgo A1 A1-topic-2611292220`.
+- `asdraft` alone types `asgo A`: write the team's digit, a space and the name.
+
+Enter starts the team's session. `asxdraft` does the same with an `asco` line, for a
+Codex thread (`asxdraft A1` types `asco A1 `). Until then tide keeps the unsent line, across a reboot too
 (`tide drafts list`). `-d` creates the draft without entering it.
 
 Every `asgo` launch chooses the Claude session id before the start, and the

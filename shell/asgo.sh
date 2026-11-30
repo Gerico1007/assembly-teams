@@ -27,20 +27,27 @@ _assembly_fresh_sid() {
   printf '%s\n' "$sid"
 }
 
-# _assembly_draft <asgo|asco> <draft name> <detach 0|1>: a tmux session of its own,
-# <draft name>-<minute>, with "<asgo|asco> A" typed at its prompt and "-<minute>"
-# after the cursor, not sent. tide keeps the unsent line, across a reboot too.
+# _assembly_draft <asgo|asco> <draft name> <detach 0|1> [team]: a tmux session of
+# its own, <draft name>[-<team>]-<minute>, with the start of an asgo or asco line
+# typed at its prompt and "-<minute>" after the cursor, not sent:
+#   no team    "asgo A"           "asco A"
+#   team A1    "asgo A1 A1-"      "asco A1 "   (the Codex title already says A1X-)
+# tide keeps the unsent line, across a reboot too.
 # For asgo the Claude session id is chosen now (MIADI_DRAFT_SESSION_ID in the
 # session), so the seat it starts is known before it starts.
 _assembly_draft() {
-  local wrapper=$1 draft=$2 detach=$3 minute name prefix suffix
+  local wrapper=$1 draft=$2 detach=$3 team=${4:-} minute name prefix suffix
   local -a env=()
   minute=$(_assembly_minute)
-  name="$draft-$minute"
+  name="$draft-${team:+$team-}$minute"
   if ! tmux has-session -t "=$name" 2>/dev/null; then
-    # What the team ids start with (A for A1 to A5): the line stops after it.
-    prefix=$("$ASSEMBLY_TEAMS_HOME/bin/asgo-teams" ids 2>/dev/null | sed -e '1{h;d}' -e 'G;s/^\(.*\).*\n\1.*$/\1/;h;$!d' | tail -1)
-    [ -n "$prefix" ] || prefix=$("$ASSEMBLY_TEAMS_HOME/bin/asgo-teams" ids 2>/dev/null | head -1)
+    if [ -n "$team" ]; then
+      if [ "$wrapper" = asgo ]; then prefix="$team $team-"; else prefix="$team "; fi
+    else
+      # What the team ids start with (A for A1 to A5): the line stops after it.
+      prefix=$("$ASSEMBLY_TEAMS_HOME/bin/asgo-teams" ids 2>/dev/null | sed -e '1{h;d}' -e 'G;s/^\(.*\).*\n\1.*$/\1/;h;$!d' | tail -1)
+      [ -n "$prefix" ] || prefix=$("$ASSEMBLY_TEAMS_HOME/bin/asgo-teams" ids 2>/dev/null | head -1)
+    fi
     suffix="-$minute"
     [ "$wrapper" = asgo ] && env=(-e "MIADI_DRAFT_SESSION_ID=$(_assembly_uuid)")
     tmux new-session -d -s "$name" "${env[@]}" || return
@@ -233,7 +240,25 @@ ASCO_AIDE
   return 0
 }
 
-# asdraft [-d]: prepare an asgo line without sending it (asxdraft: an asco line).
+# _assembly_draft_args <asgo|asco> <draft name> [team] [-d]: read a draft's words.
+_assembly_draft_args() {
+  local wrapper=$1 draft=$2 detach=0 team="" word
+  shift 2
+  for word in "$@"; do
+    case "$word" in
+      -d) detach=1 ;;
+      -*) echo "$draft: $draft [<équipe>] [-d]" >&2; return 2 ;;
+      *)  if [ -n "$team" ] || ! "$ASSEMBLY_TEAMS_HOME/bin/asgo-teams" agent "$word" >/dev/null 2>&1; then
+            echo "$draft: $draft [$("$ASSEMBLY_TEAMS_HOME/bin/asgo-teams" choices fr)] [-d]" >&2
+            return 2
+          fi
+          team=$word ;;
+    esac
+  done
+  _assembly_draft "$wrapper" "$draft" "$detach" "$team"
+}
+
+# asdraft [team] [-d]: prepare an asgo line without sending it (asxdraft: an asco line).
 # Named after mctdraft (scripts/fn_miadi.sh of the Miadi project, see README).
 asdraft() {
   case "${1:-}" in
@@ -242,11 +267,14 @@ asdraft() {
 asdraft : prépare une ligne asgo sans la lancer.
 
 UTILISATION
-  asdraft [-d]
+  asdraft [<équipe>] [-d]
 
-  Ouvre une session tmux à elle, asdraft-<minute>, et y tape « asgo A »
-  avec « -<minute> » après le curseur, sans Entrée. Écris le chiffre de
-  l'équipe, un espace et le nom : asgo A1 atelier-sujet-<minute>.
+  Ouvre une session tmux à elle et y tape le début d'une ligne asgo, avec
+  « -<minute> » après le curseur, sans Entrée :
+    asdraft A1   tape « asgo A1 A1- » : écris le sujet, la ligne devient
+                 asgo A1 A1-sujet-<minute>. Session asdraft-A1-<minute>.
+    asdraft      tape « asgo A » : écris le chiffre de l'équipe, un espace
+                 et le nom. Session asdraft-<minute>.
   Entrée lance la session de l'équipe. Jusque-là, tide garde la ligne,
   même après un redémarrage (tide drafts list).
   L'identifiant de la session Claude est choisi dès maintenant : le
@@ -256,10 +284,8 @@ UTILISATION
   -d   crée le brouillon sans y entrer.
 ASDRAFT_AIDE
       return 0 ;;
-    -d) _assembly_draft asgo asdraft 1 ;;
-    "") _assembly_draft asgo asdraft 0 ;;
-    *)  echo "asdraft: asdraft [-d]" >&2; return 2 ;;
   esac
+  _assembly_draft_args asgo asdraft "$@"
 }
 
 asxdraft() {
@@ -269,11 +295,14 @@ asxdraft() {
 asxdraft : prépare une ligne asco (un fil Codex) sans la lancer.
 
 UTILISATION
-  asxdraft [-d]
+  asxdraft [<équipe>] [-d]
 
-  Ouvre une session tmux à elle, asxdraft-<minute>, et y tape « asco A »
-  avec « -<minute> » après le curseur, sans Entrée. Écris le chiffre de
-  l'équipe, un espace et le nom court : asco A1 sujet-<minute>.
+  Ouvre une session tmux à elle et y tape le début d'une ligne asco, avec
+  « -<minute> » après le curseur, sans Entrée :
+    asxdraft A1  tape « asco A1 » : écris le nom court, la ligne devient
+                 asco A1 sujet-<minute> et le fil A1X-sujet-<minute>.
+    asxdraft     tape « asco A » : écris le chiffre de l'équipe, un espace
+                 et le nom court.
   Entrée crée le fil Codex. Jusque-là, tide garde la ligne, même après
   un redémarrage (tide drafts list).
   Un second asxdraft dans la même minute revient à ce brouillon.
@@ -281,8 +310,6 @@ UTILISATION
   -d   crée le brouillon sans y entrer.
 ASXDRAFT_AIDE
       return 0 ;;
-    -d) _assembly_draft asco asxdraft 1 ;;
-    "") _assembly_draft asco asxdraft 0 ;;
-    *)  echo "asxdraft: asxdraft [-d]" >&2; return 2 ;;
   esac
+  _assembly_draft_args asco asxdraft "$@"
 }

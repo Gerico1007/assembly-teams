@@ -78,6 +78,11 @@ grep -q -- "send-keys -t =asdraft-[0-9]\{10\}: -l asgo A-[0-9]\{10\}" "$tmuxlog"
 ! grep -q -- "attach\|switch-client" "$tmuxlog" && ok "asdraft -d stays here" || bad "asdraft -d attached"
 : > "$tmuxlog"; asxdraft -d >/dev/null; python3 -c 'import time; time.sleep(0.8)'
 grep -q -- "new-session -d -s asxdraft-[0-9]\{10\}$" "$tmuxlog" && grep -q -- "-l asco A-[0-9]\{10\}" "$tmuxlog" && ok "asxdraft: session asxdraft-<minute>, 'asco A' typed, no Claude id" || { bad "asxdraft"; cat "$tmuxlog"; }
+: > "$tmuxlog"; asdraft A1 -d >/dev/null; python3 -c 'import time; time.sleep(0.8)'
+grep -q -- "new-session -d -s asdraft-A1-[0-9]\{10\} -e MIADI_DRAFT_SESSION_ID=" "$tmuxlog" && grep -q -- "-l asgo A1 A1--[0-9]\{10\}" "$tmuxlog" && ok "asdraft A1: session asdraft-A1-<minute>, 'asgo A1 A1-' typed" || { bad "asdraft A1"; cat "$tmuxlog"; }
+: > "$tmuxlog"; asxdraft -d A3 >/dev/null; python3 -c 'import time; time.sleep(0.8)'
+grep -q -- "-l asco A3 -[0-9]\{10\}" "$tmuxlog" && ok "asxdraft A3: 'asco A3 ' typed" || { bad "asxdraft A3"; cat "$tmuxlog"; }
+asdraft A9 -d >/dev/null 2>&1; [ $? = 2 ] && ok "asdraft unknown team: exit 2" || bad "asdraft A9"
 unset -f tmux
 
 help=$(asgo --help)
