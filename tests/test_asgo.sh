@@ -25,9 +25,9 @@ settle() { python3 -c 'import time; time.sleep(0.4)'; }
 for id in $("$teams" ids); do
   : > "$calls"; : > "$bells"
   asgo "$id" "s-$id" "prime" >/dev/null 2>&1; settle
-  want="mct new --remote -d --launch claude --agent $("$teams" agent "$id") --cwd $("$teams" home "$id") $id s-$id prime"
+  want="mct new --remote -d --launch claude --agent $("$teams" agent "$id") --cwd $("$teams" home "$id") $id $id-s-$id prime"
   [ "$(cat "$calls")" = "$want" ] && ok "asgo $id: $want" || { bad "asgo $id"; cat "$calls"; }
-  grep -q -- "--session s-$id --team $id" "$bells" && ok "asgo $id rings the bell" || bad "asgo $id: no bell"
+  grep -q -- "--session $id-s-$id --team $id" "$bells" && ok "asgo $id rings the bell" || bad "asgo $id: no bell"
   [ -f "$HOME/.claude/agents/$("$teams" agent "$id").md" ] && ok "asgo $id installed its agent" || bad "asgo $id: agent not installed"
 done
 
@@ -36,6 +36,13 @@ asgo A2 s-dry --dry-run >/dev/null 2>&1; settle
 grep -q -- '--dry-run' "$calls" && [ ! -s "$bells" ] && ok "asgo --dry-run: plan asked, no bell" || bad "asgo --dry-run rang the bell"
 
 asgo NOPE x >/dev/null 2>&1; [ $? = 2 ] && ok "asgo unknown team: exit 2" || bad "asgo unknown team"
+
+# names: the team in front once
+: > "$calls"; asgo A1 A1-studio >/dev/null 2>&1; asgo A1 a1-lower >/dev/null 2>&1; settle
+grep -q -- " A1 A1-studio$" "$calls" && grep -q -- " A1 a1-lower$" "$calls" && ! grep -q "A1-A1-" "$calls" && ok "asgo keeps a name that already starts with A1-" || { bad "asgo names"; cat "$calls"; }
+: > "$calls"; asco A1 A1-studio >/dev/null 2>&1; asco A1 A1X-studio2 >/dev/null 2>&1; settle
+grep -q -- "--title A1X-studio --" "$calls" && grep -q -- "--title A1X-studio2 --" "$calls" && ok "asco puts A1X- once: A1-studio and A1X-studio2 give A1X-…" || { bad "asco names"; cat "$calls"; }
+asco A1 A1- >/dev/null 2>&1; [ $? = 2 ] && ok "asco A1 A1-: no name left, exit 2" || bad "asco empty name"
 
 : > "$calls"
 echo "hand edit" >> "$HOME/.claude/agents/salix.md"
@@ -83,7 +90,7 @@ grep -q -- "send-keys -t =asdraft-[0-9]\{10\}: -l asgo A-[0-9]\{10\}" "$tmuxlog"
 : > "$tmuxlog"; asxdraft -d >/dev/null; python3 -c 'import time; time.sleep(0.8)'
 grep -q -- "new-session -d -s asxdraft-[0-9]\{10\}$" "$tmuxlog" && grep -q -- "-l asco A-[0-9]\{10\}" "$tmuxlog" && ok "asxdraft: session asxdraft-<minute>, 'asco A' typed, no Claude id" || { bad "asxdraft"; cat "$tmuxlog"; }
 : > "$tmuxlog"; asdraft A1 -d >/dev/null; python3 -c 'import time; time.sleep(0.8)'
-grep -q -- "new-session -d -s asdraft-A1-[0-9]\{10\} -e MIADI_DRAFT_SESSION_ID=" "$tmuxlog" && grep -q -- "-l asgo A1 A1--[0-9]\{10\}" "$tmuxlog" && ok "asdraft A1: session asdraft-A1-<minute>, 'asgo A1 A1-' typed" || { bad "asdraft A1"; cat "$tmuxlog"; }
+grep -q -- "new-session -d -s asdraft-A1-[0-9]\{10\} -e MIADI_DRAFT_SESSION_ID=" "$tmuxlog" && grep -q -- "-l asgo A1 -[0-9]\{10\}" "$tmuxlog" && ok "asdraft A1: session asdraft-A1-<minute>, 'asgo A1 ' typed" || { bad "asdraft A1"; cat "$tmuxlog"; }
 : > "$tmuxlog"; asxdraft -d A3 >/dev/null; python3 -c 'import time; time.sleep(0.8)'
 grep -q -- "-l asco A3 -[0-9]\{10\}" "$tmuxlog" && ok "asxdraft A3: 'asco A3 ' typed" || { bad "asxdraft A3"; cat "$tmuxlog"; }
 asdraft A9 -d >/dev/null 2>&1; [ $? = 2 ] && ok "asdraft unknown team: exit 2" || bad "asdraft A9"

@@ -5,7 +5,9 @@ teams (A1 to A5).
 
 - `asgo <team> <session> ["first message"]` opens a tmux session with a Claude
   Code agent of that team, open to Remote Control, and pastes the first message
-  once the agent is ready.
+  once the agent is ready. The session's name starts with its team: `asgo A1 studio`
+  opens `A1-studio`, and a name that already starts with `A1-` is kept.
+  `asco` titles carry the team once the same way (`A1X-studio`).
 - `asco <team> <short-name> ["first message"] [-a]` opens a Codex thread in
   the local Codex app-server daemon, so it shows in the ChatGPT app. Its title
   is `<team>X-<short-name>`. Like `asgo`, it also opens a tmux session of that
@@ -87,8 +89,8 @@ chmod 600 ~/.config/assembly/config
 mct. It opens a tmux session of its own and types the start of the line with
 `-<yyMMddHHmm>` after the cursor, no Enter:
 
-- `asdraft A1` types `asgo A1 A1-`: write the topic, and the line becomes
-  `asgo A1 A1-topic-2611292220`.
+- `asdraft A1` types `asgo A1 `: write the topic, and the line becomes
+  `asgo A1 topic-2611292220`, which starts the session `A1-topic-2611292220`.
 - `asdraft` alone types `asgo A`: write the team's digit, a space and the name.
 
 Enter starts the team's session. `asxdraft` does the same with an `asco` line, for a

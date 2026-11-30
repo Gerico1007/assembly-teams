@@ -31,7 +31,7 @@ _assembly_fresh_sid() {
 # its own, <draft name>[-<team>]-<minute>, with the start of an asgo or asco line
 # typed at its prompt and "-<minute>" after the cursor, not sent:
 #   no team    "asgo A"           "asco A"
-#   team A1    "asgo A1 A1-"      "asco A1 "   (the Codex title already says A1X-)
+#   team A1    "asgo A1 "         "asco A1 "   (each puts A1- or A1X- in front)
 # tide keeps the unsent line, across a reboot too.
 # For asgo the Claude session id is chosen now (MIADI_DRAFT_SESSION_ID in the
 # session), so the seat it starts is known before it starts.
@@ -42,7 +42,8 @@ _assembly_draft() {
   name="$draft-${team:+$team-}$minute"
   if ! tmux has-session -t "=$name" 2>/dev/null; then
     if [ -n "$team" ]; then
-      if [ "$wrapper" = asgo ]; then prefix="$team $team-"; else prefix="$team "; fi
+      # asgo and asco put the team in front of the name themselves.
+      prefix="$team "
     else
       # What the team ids start with (A for A1 to A5): the line stops after it.
       prefix=$("$ASSEMBLY_TEAMS_HOME/bin/asgo-teams" ids 2>/dev/null | sed -e '1{h;d}' -e 'G;s/^\(.*\).*\n\1.*$/\1/;h;$!d' | tail -1)
@@ -94,8 +95,9 @@ UTILISATION
 ASGO_AIDE
       printf '  <équipe>            %s (voir LES ÉQUIPES)\n' "$("$teams" choices fr)"
       cat <<'ASGO_AIDE'
-  <nom-de-session>    le nom de la session tmux, sans espace,
-                      par exemple atelier-261128-matin
+  <nom-de-session>    le nom de la session tmux, sans espace. asgo met
+                      l'équipe devant s'il n'y est pas : asgo A1 atelier-261128
+                      donne la session A1-atelier-261128
   "premier message"   ce que l'agent lit en premier. asgo le colle tout seul
                       dès que l'agent est prêt. Facultatif.
   -a                  entrer dans la session tout de suite. Sans -a, elle
@@ -140,6 +142,12 @@ ASGO_AIDE
     return 2
   fi
   session="${2:-}"
+  # The name starts with its team, as asco's titles do: asgo A1 studio gives
+  # A1-studio. A name that already starts with "A1-" is kept as typed.
+  if [ -n "$session" ] && [[ $session != -* ]] && [[ ${session,,} != "${1,,}-"* ]]; then
+    session="$1-$session"
+    set -- "$1" "$session" "${@:3}"
+  fi
   # The team's agent comes from agents/<agent>.md in this repo, the one place it
   # is edited: asgo writes it to ~/.claude/agents/ where claude --agent reads it.
   # A hand edit there stops the launch instead of being overwritten.
@@ -213,6 +221,11 @@ ASCO_AIDE
     return 2
   fi
   short="${2:-}"
+  # The title is <team>X-<name>, with the team once: asco A1 A1-studio and
+  # asco A1 A1X-studio both give A1X-studio, like asco A1 studio.
+  if [[ ${short,,} == "${1,,}x-"* ]]; then short=${short:${#1}+2}
+  elif [[ ${short,,} == "${1,,}-"* ]]; then short=${short:${#1}+1}
+  fi
   for word in "${@:3}"; do
     case "$word" in
       -a) attach=1 ;;
@@ -298,8 +311,9 @@ UTILISATION
 
   Ouvre une session tmux à elle et y tape le début d'une ligne asgo, avec
   « -<minute> » après le curseur, sans Entrée :
-    asdraft A1   tape « asgo A1 A1- » : écris le sujet, la ligne devient
-                 asgo A1 A1-sujet-<minute>. Session asdraft-A1-<minute>.
+    asdraft A1   tape « asgo A1 » : écris le sujet, la ligne devient
+                 asgo A1 sujet-<minute> et la session A1-sujet-<minute>.
+                 Brouillon dans la session asdraft-A1-<minute>.
     asdraft      tape « asgo A » : écris le chiffre de l'équipe, un espace
                  et le nom. Session asdraft-<minute>.
   Entrée lance la session de l'équipe. Jusque-là, tide garde la ligne,
