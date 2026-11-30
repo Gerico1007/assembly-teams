@@ -40,3 +40,9 @@ adds a dated entry below, with the test session that proved it.
 ## 2026-11-29 evening, sugi-notify renamed email-notify
 
 Gerico1007: Sugi is the name of the agent that receives, not of the tool. `bin/sugi-notify` is now `bin/email-notify`, `skills/sugi-notify/` is `skills/email-notify/`, `tests/test_sugi_notify.sh` is `tests/test_email_notify.sh`. The payload, the subject and the config are unchanged. The ledger, outbox and log in `~/.miadi/` are named `email-notify.jsonl`, `email-outbox.jsonl` and `email-notify.log`. The entries above keep the old name, as it was then. `tests/test_email_notify.sh`: 15 checks pass.
+
+## 2026-11-29 evening, the team agents in the repo, and their persona for Codex
+
+- `agents/{jamai,salix,aureon,nyro,synth}.md` are templates of the live `~/.claude/agents/` files. The personal values became placeholders filled from the local config: the lead's name (11 places), the owner's name (1), the voice ids (2), the home path (1), the studio path (3), and a server token in the A3 agent's header. `bin/asgo-agents check`: all five render back to the live files byte for byte.
+- `tests/test_agents.sh`: 13 checks pass (each template renders with made-up values and keeps no placeholder, each body has no header, no config refuses, no template holds a token, a home path or an address).
+- Codex: `asco A3 persona-test-2611292142` from this repo's `shell/asgo.sh` created thread `01a22a55-0bca-78d0-a3f6-bdaab7fa1fc9`. Its record holds the A3 persona and the sandbox `read-only`, and its answer began "Je suis 🌿 Aureon". `tests/test_asgo.sh`: 17 checks pass.

@@ -100,8 +100,10 @@ ASGO_AIDE
 # ~/.miadi/session-registry.jsonl et envoyé par courriel via asgo-notify
 # (--tool codex), en arrière-plan, sans jamais bloquer le lancement.
 asco() {
-  local dir title short out rc tid
+  local dir title short out rc tid agent sandbox instr
   local teams="$ASSEMBLY_TEAMS_HOME/bin/asgo-teams"
+  local launch="${ASCO_LAUNCH:-$ASSEMBLY_TEAMS_HOME/bin/asco-launch}"
+  local -a extra=()
   case "${1:-}" in
     -h|--help|"")
       cat <<'ASCO_AIDE'
@@ -132,18 +134,31 @@ ASCO_AIDE
     return 2
   fi
   title="$1X-$short"
-  if [ -n "${3:-}" ]; then
-    out=$(asco-launch --title "$title" --cwd "$dir" --prompt "$3")
+  # The team's agent, as in asgo: its persona (agents/<agent>.md, header left
+  # out) becomes the thread's developer instructions, and the table's
+  # "codex": {"sandbox"} its sandbox. No persona: a plain Codex thread.
+  agent=$("$teams" agent "$1")
+  instr=$(mktemp)
+  if [ -n "$agent" ] && "$ASSEMBLY_TEAMS_HOME/bin/asgo-agents" body "$agent" > "$instr" 2>/dev/null && [ -s "$instr" ]; then
+    extra+=(--instructions-file "$instr")
   else
-    out=$(asco-launch --title "$title" --cwd "$dir")
+    echo "asco: pas de persona pour $1, fil Codex sans instructions d'équipe" >&2
+  fi
+  sandbox=$("$teams" codex-sandbox "$1")
+  [ -n "$sandbox" ] && extra+=(--sandbox "$sandbox")
+  if [ -n "${3:-}" ]; then
+    out=$("$launch" --title "$title" --cwd "$dir" "${extra[@]}" --prompt "$3")
+  else
+    out=$("$launch" --title "$title" --cwd "$dir" "${extra[@]}")
   fi
   rc=$?
+  rm -f "$instr"
   if [ $rc -ne 0 ]; then
     echo "asco: échec de la création du fil $title" >&2
     return $rc
   fi
   tid=$(printf '%s' "$out" | python3 -c 'import sys, json; print(json.load(sys.stdin)["threadId"])' 2>/dev/null)
-  echo "asco: fil Codex « $title »"
+  echo "asco: fil Codex « $title »${agent:+, agent $agent}${sandbox:+, bac à sable $sandbox}"
   echo "threadId: $tid"
   # asgo-notify (--tool codex): PUSH the thread handle to the configured recipient.
   # Backgrounded and fail-silent: never breaks or delays the launch.

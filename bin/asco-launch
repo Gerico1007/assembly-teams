@@ -15,7 +15,14 @@ defaults rule.
 
 Usage:
   asco-launch --title A5X-name --cwd ~ [--prompt "..."]
+              [--instructions-file <file>] [--sandbox read-only|workspace-write|danger-full-access]
+              [--dry-run]
   asco-launch --list-threads
+
+--instructions-file gives the thread its developer instructions (the team
+agent's persona, from asgo-agents body). --sandbox sets its sandbox. Without
+them the daemon's ~/.codex/config.toml defaults rule. --dry-run prints the
+thread/start request and creates nothing.
 
 Create prints one JSON line {"threadId": ..., "title": ..., "cwd": ...}
 on stdout and exits 0; on failure it prints an error to stderr and exits 1.
@@ -192,7 +199,36 @@ def main():
     ap.add_argument("--cwd")
     ap.add_argument("--prompt")
     ap.add_argument("--list-threads", action="store_true")
+    ap.add_argument("--instructions-file")
+    ap.add_argument("--sandbox", choices=["read-only", "workspace-write",
+                                          "danger-full-access"])
+    ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+
+    start = {"cwd": args.cwd}
+    if args.instructions_file:
+        try:
+            with open(args.instructions_file) as fh:
+                text = fh.read().strip()
+        except OSError as exc:
+            print("error: %s" % exc, file=sys.stderr)
+            return 1
+        if text:
+            start["developerInstructions"] = text
+    if args.sandbox:
+        start["sandbox"] = args.sandbox
+    if args.dry_run:
+        if not args.title or not args.cwd:
+            print("error: --title and --cwd are required", file=sys.stderr)
+            return 2
+        shown = dict(start)
+        if "developerInstructions" in shown:
+            text = shown["developerInstructions"]
+            shown["developerInstructions"] = "%d characters, first line: %s" % (
+                len(text), text.splitlines()[0][:100])
+        print(json.dumps({"thread/start": shown, "thread/name/set": args.title,
+                          "turn/start": bool(args.prompt)}, ensure_ascii=False))
+        return 0
 
     try:
         ws = connect()
@@ -204,7 +240,7 @@ def main():
                 print("error: --title and --cwd are required",
                       file=sys.stderr)
                 return 2
-            started = ws.request("thread/start", {"cwd": args.cwd})
+            started = ws.request("thread/start", start)
             thread = started.get("thread") or {}
             thread_id = thread.get("id") or started.get("threadId")
             if not thread_id:

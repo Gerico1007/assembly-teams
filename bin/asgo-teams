@@ -11,6 +11,8 @@ keeping their own copy.
   asgo-teams choices [fr|en]     "A1, A2, A3, A4 ou A5" (en: "… or A5")
   asgo-teams agent <id>          the agent name, for `claude --agent`
   asgo-teams home <id>           the team's folder (its first folder), ~ expanded
+  asgo-teams codex-sandbox <id>  the team's Codex sandbox ("codex": {"sandbox"}),
+                                 empty when the table names none
   asgo-teams help                the team block of the asgo help, in French
   asgo-teams render              teams.json with ~ expanded, for MIADI_TEAMS_FILE
 
@@ -122,6 +124,12 @@ def main(argv):
     if cmd == "render":
         with open(TABLE) as fh:
             sys.stdout.write(render(json.load(fh)))
+        return 0
+    if cmd == "codex-sandbox" and len(args) == 1:
+        t = team(teams, args[0])
+        if t is None:
+            return 1
+        print((t.get("codex") or {}).get("sandbox") or "")
         return 0
     if cmd in ("agent", "home") and len(args) == 1:
         t = team(teams, args[0])

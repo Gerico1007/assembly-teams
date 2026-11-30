@@ -49,7 +49,9 @@ bin/email-notify       agent to agent: one email with a strict JSON payload when
 skills/email-notify/   the skill that teaches agents when and how to call email-notify
 tests/                 tests that send nothing
 systemd/               asgo-watch.service and asgo-watch.timer (every minute)
-bin/asgo-teams         the one reader of the team table: ids, agent, folder, help, render
+bin/asgo-teams         the one reader of the team table: ids, agent, folder, Codex sandbox, help, render
+bin/asgo-agents        renders the team agents from agents/ with the local config, and checks them
+agents/                the five team agents (Claude Code agent files), personal values as placeholders
 teams/teams.json       the team table: mct's fields plus each team's agent
 teams/README.md        each team's words: mct list shows them, asgo --help prints them
 config.example         the local config template
@@ -71,9 +73,30 @@ chmod 600 ~/.config/assembly/config
 |---|---|---|
 | `ASSEMBLY_NOTIFY_TO` | `asgo-notify`, `email-notify` | the address that receives one email per new session or thread. Empty: the payload waits in `~/.miadi/asgo-outbox.jsonl` |
 | `ASSEMBLY_HOST_LABEL` | `asgo-notify`, `email-notify` | the host name in each registry line and email. Empty: the hostname |
+| `ASSEMBLY_LEAD_NAME`, `ASSEMBLY_LEAD_ID`, `ASSEMBLY_OWNER_NAME` | `asgo-agents` | the names the agent templates are filled with |
+| `ASSEMBLY_EMOTION_RENDER_TOKEN` | `asgo-agents` | the A3 agent's token for its voice server. Empty: that agent does not render |
 
 `ASSEMBLY_TEAMS_CONFIG` names another file. Mail goes through msmtp
 (`~/.msmtprc`, not part of this repo).
+
+## The team agents
+
+Each team names an `agent` in `teams/teams.json`. Its file is
+`agents/<agent>.md`, a Claude Code agent file whose personal values (names, the
+home folder, a server token) are placeholders such as `{{LEAD}}` and
+`{{HOME}}`. `bin/asgo-agents render <agent>` fills them from the local config.
+
+- **Claude:** `asgo` starts `claude --agent <agent>`, which reads
+  `~/.claude/agents/<agent>.md`, the rendered file.
+- **Codex:** `asco` gives the thread the same persona, the agent file without
+  its header (`bin/asgo-agents body <agent>`), as its developer instructions.
+  The header's tool list is Claude's only. For Codex the team's limit is its
+  sandbox, in the table: `"codex": {"sandbox": "read-only"}` for A3.
+- **No agent file, or a value missing:** Claude cannot start that agent, and
+  `asco` opens a plain Codex thread and says so.
+
+`bin/asgo-agents check` compares each rendered file with the one in
+`~/.claude/agents/`. Edit the template in `agents/`, never the rendered copy.
 
 ## email-notify: agent to agent, by email
 
@@ -141,7 +164,9 @@ Done: S1 (today's working files, personal values in the config), S2 (one team
 table: `asgo`, `asco` and `asgo-watch` read `teams/teams.json` through
 `bin/asgo-teams`, no team is written anywhere else), S3 (each team's words in
 `teams/README.md`, shown by `mct list` and `asgo --help`), S5 (`asgo …
---dry-run` no longer registers or mails a session that never started).
+--dry-run` no longer registers or mails a session that never started), the
+team agents in `agents/` as templates, with their persona given to Codex
+threads too.
 
 Not yet:
 
@@ -153,7 +178,7 @@ Not yet:
 - There is no install script yet.
 
 Tests, none of which starts a session or sends mail: `tests/test_teams.sh`,
-`tests/test_asgo.sh`, `tests/test_email_notify.sh`.
+`tests/test_asgo.sh`, `tests/test_agents.sh`, `tests/test_email_notify.sh`.
 
 ## Requirements
 

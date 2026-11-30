@@ -32,6 +32,9 @@
   {
    "agent_lead": "Aureon",
    "agent": "aureon",
+   "codex": {
+    "sandbox": "read-only"
+   },
    "folders": [
     "~/salix/repos/gmusic-routine"
    ],

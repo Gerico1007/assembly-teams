@@ -5,7 +5,7 @@ set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export ASSEMBLY_TEAMS_HOME="$here"
+export ASSEMBLY_TEAMS_HOME="$here" ASCO_LAUNCH=asco-launch
 calls="$tmp/calls" bells="$tmp/bells"
 mct()         { printf 'mct %s\n' "$*" >> "$calls"; }
 asco-launch() { printf 'asco-launch %s\n' "$*" >> "$calls"; printf '{"threadId": "t-1"}'; }
@@ -33,7 +33,11 @@ asgo NOPE x >/dev/null 2>&1; [ $? = 2 ] && ok "asgo unknown team: exit 2" || bad
 
 : > "$calls"; : > "$bells"
 asco A3 short "hello" >/dev/null 2>&1; settle
-grep -q -- "--title A3X-short --cwd $("$teams" home A3) --prompt hello" "$calls" && ok "asco A3: title and folder from the table" || { bad "asco"; cat "$calls"; }
+grep -q -- "--title A3X-short --cwd $("$teams" home A3) --instructions-file " "$calls" && ok "asco A3: title, folder and persona from the table" || { bad "asco"; cat "$calls"; }
+grep -q -- "--sandbox read-only --prompt hello" "$calls" && ok "asco A3: read-only sandbox from the table" || { bad "asco A3 sandbox"; cat "$calls"; }
+: > "$calls"
+asco A1 short1 >/dev/null 2>&1; settle
+grep -q -- "--instructions-file " "$calls" && ! grep -q -- "--sandbox" "$calls" && ok "asco A1: persona, no sandbox override" || { bad "asco A1"; cat "$calls"; }
 grep -q -- "--tool codex --thread-id t-1" "$bells" && ok "asco rings the bell with the thread id" || bad "asco: no bell"
 
 help=$(asgo --help)
