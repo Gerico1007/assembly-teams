@@ -86,8 +86,12 @@ Each team names an `agent` in `teams/teams.json`. Its file is
 home folder, a server token) are placeholders such as `{{LEAD}}` and
 `{{HOME}}`. `bin/asgo-agents render <agent>` fills them from the local config.
 
-- **Claude:** `asgo` starts `claude --agent <agent>`, which reads
-  `~/.claude/agents/<agent>.md`, the rendered file.
+- **Claude:** `asgo` writes the rendered file to `~/.claude/agents/<agent>.md`
+  at each launch (`bin/asgo-agents install`), then starts `claude --agent
+  <agent>`, which reads it there. Claude takes an agent file from another
+  folder only in `--print` mode, so the copy is needed, but nobody keeps it by
+  hand. If someone edited that copy, the launch stops and says where to put the
+  change.
 - **Codex:** `asco` gives the thread the same persona, the agent file without
   its header (`bin/asgo-agents body <agent>`), as its developer instructions.
   The header's tool list is Claude's only. For Codex the team's limit is its
@@ -95,8 +99,10 @@ home folder, a server token) are placeholders such as `{{LEAD}}` and
 - **No agent file, or a value missing:** Claude cannot start that agent, and
   `asco` opens a plain Codex thread and says so.
 
-`bin/asgo-agents check` compares each rendered file with the one in
-`~/.claude/agents/`. Edit the template in `agents/`, never the rendered copy.
+So `agents/` is the one place an agent is written: put your own Markdown
+agent files there (placeholders are optional), name them in the table, and
+both Claude and Codex use them. `bin/asgo-agents check` compares each rendered
+file with the one in `~/.claude/agents/`.
 
 ## email-notify: agent to agent, by email
 

@@ -29,6 +29,16 @@ for a in $agents; do
 done
 ASSEMBLY_TEAMS_CONFIG="$tmp/none" "$bin" render aureon >/dev/null 2>&1
 [ $? = 2 ] && ok "no config: refuses to render a placeholder" || bad "rendered without config"
+# install: writes where Claude reads, keeps a hand edit
+a1=$(echo $agents | cut -d' ' -f1)
+live="$HOME/.claude/agents/$a1.md"
+"$bin" install "$a1" && [ -f "$live" ] && [ "$(stat -c %a "$live")" = 600 ] && ok "install writes $a1 (mode 600)" || bad "install did not write $a1"
+"$bin" install "$a1" && ok "install again: nothing to do" || bad "second install"
+sed -i 's/^ASSEMBLY_LEAD_NAME=Lead$/ASSEMBLY_LEAD_NAME=Lead2/' "$ASSEMBLY_TEAMS_CONFIG"
+"$bin" install "$a1" && [ "$(cat "$live")" = "$("$bin" render "$a1")" ] && ok "a changed template or value is installed" || bad "update not installed"
+echo "hand edit" >> "$live"
+"$bin" install "$a1" >/dev/null 2>&1; rc=$?
+[ $rc = 3 ] && tail -1 "$live" | grep -q "hand edit" && ok "a hand edit stops install (exit 3) and stays" || bad "hand edit: exit $rc"
 home_or_host='/(ho''me|s''rv|o''pt)/'
 if grep -n -E "Bearer [A-Za-z0-9_-]{8,}|$home_or_host|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}" "$here"/agents/*.md; then
   bad "a template holds a token, a host path or an address"

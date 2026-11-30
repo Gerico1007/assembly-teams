@@ -46,3 +46,8 @@ Gerico1007: Sugi is the name of the agent that receives, not of the tool. `bin/s
 - `agents/{jamai,salix,aureon,nyro,synth}.md` are templates of the live `~/.claude/agents/` files. The personal values became placeholders filled from the local config: the lead's name (11 places), the owner's name (1), the voice ids (2), the home path (1), the studio path (3), and a server token in the A3 agent's header. `bin/asgo-agents check`: all five render back to the live files byte for byte.
 - `tests/test_agents.sh`: 13 checks pass (each template renders with made-up values and keeps no placeholder, each body has no header, no config refuses, no template holds a token, a home path or an address).
 - Codex: `asco A3 persona-test-2611292142` from this repo's `shell/asgo.sh` created thread `01a22a55-0bca-78d0-a3f6-bdaab7fa1fc9`. Its record holds the A3 persona and the sandbox `read-only`, and its answer began "Je suis 🌿 Aureon". `tests/test_asgo.sh`: 17 checks pass.
+
+## 2026-11-29 night, one place for the agents
+
+- `bin/asgo-agents install <agent>` writes the rendered agent to `~/.claude/agents/<agent>.md` (mode 600), and `asgo` runs it at each launch. A copy edited by hand since the last install stops it (exit 3) and stays as it is. `tests/test_agents.sh`: 17 checks, `tests/test_asgo.sh`: 23, both in a throwaway home.
+- On the maintainer's host: install of the five agents left every live file byte for byte as it was (same sha256), and recorded the baseline in `~/.local/state/assembly-teams/agents/`.

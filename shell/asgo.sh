@@ -78,6 +78,12 @@ ASGO_AIDE
     return 2
   fi
   session="${2:-}"
+  # The team's agent comes from agents/<agent>.md in this repo, the one place it
+  # is edited: asgo writes it to ~/.claude/agents/ where claude --agent reads it.
+  # A hand edit there stops the launch instead of being overwritten.
+  if [ -f "$ASSEMBLY_TEAMS_HOME/agents/$agent.md" ]; then
+    "$ASSEMBLY_TEAMS_HOME/bin/asgo-agents" install "$agent" || return $?
+  fi
   # --dry-run starts nothing, so nothing is registered or mailed (F3, 2026-11-29).
   for word in "$@"; do [ "$word" = --dry-run ] && dry=1; done
   MIADI_TEAMS_FILE=~/.config/assembly/teams.json \

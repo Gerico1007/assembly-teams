@@ -19,12 +19,19 @@ placeholders, so the repo can be public. They are filled from the local config
                              Codex thread gets as developer instructions
   asgo-agents check [name…]  compare each rendered file with
                              ~/.claude/agents/<name>.md: same, differs, missing
+  asgo-agents install <name> write the rendered file to ~/.claude/agents/<name>.md,
+                             where `claude --agent <name>` reads it. asgo runs it
+                             at each launch, so agents/ is the only place an
+                             agent is edited. It refuses (exit 3) when the file
+                             there was edited by hand since the last install,
+                             so that edit is never lost.
 
 A placeholder with no value refuses to render (exit 2), so an agent never
 starts with an empty token. Exit 1: no such agent, or check found a
-difference.
+difference. Exit 3: install found a hand edit.
 """
 import difflib
+import hashlib
 import os
 import re
 import sys
@@ -32,6 +39,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 AGENTS = os.environ.get("ASSEMBLY_AGENTS_DIR") or os.path.join(HERE, "..", "agents")
 LIVE = os.path.expanduser("~/.claude/agents")
+STATE = os.path.expanduser("~/.local/state/assembly-teams/agents")
 CONFIG = os.environ.get("ASSEMBLY_TEAMS_CONFIG") or os.path.expanduser(
     "~/.config/assembly/config")
 KEYS = {
@@ -125,6 +133,39 @@ def check(which, conf):
     return 1 if differs else 0
 
 
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def install(name, conf):
+    """Write the rendered agent where Claude reads it, unless a hand edit is there."""
+    rendered = render(name, conf)
+    live = os.path.join(LIVE, name + ".md")
+    mark = os.path.join(STATE, name + ".sha256")
+    current = open(live).read() if os.path.isfile(live) else None
+    try:
+        last = open(mark).read().strip()
+    except FileNotFoundError:
+        last = None
+    if current is not None and current != rendered and sha(current) != last:
+        print("asgo-agents: %s was edited by hand (it is neither the rendered "
+              "agent nor the last one installed). Put the change in agents/%s.md "
+              "of assembly-teams; `asgo-agents check %s` shows it."
+              % (live, name, name), file=sys.stderr)
+        return 3
+    if current != rendered:
+        os.makedirs(LIVE, exist_ok=True)
+        tmp = live + ".tmp-asgo"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(rendered)
+        os.replace(tmp, live)
+    os.makedirs(STATE, exist_ok=True)
+    with open(mark, "w") as fh:
+        fh.write(sha(rendered) + "\n")
+    return 0
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip())
@@ -136,6 +177,16 @@ def main(argv):
         return 0
     if cmd == "check":
         return check(args or names(), conf)
+    if cmd == "install" and len(args) == 1:
+        try:
+            return install(args[0], conf)
+        except FileNotFoundError:
+            print("asgo-agents: no agent %s in %s" % (args[0], AGENTS),
+                  file=sys.stderr)
+            return 1
+        except Missing as exc:
+            print("asgo-agents: %s" % exc, file=sys.stderr)
+            return 2
     if cmd in ("render", "body") and len(args) == 1:
         try:
             text = render(args[0], conf)
