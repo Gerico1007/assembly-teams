@@ -91,9 +91,11 @@ def _read_jsonl(path):
 
 
 def _dedup_key(payload):
-    """Claude sessions dedup by name; Codex threads dedup by thread_id."""
+    """Claude sessions dedup by name; Codex by thread; Hermes by launch source."""
     if payload.get("tool") == "codex" and payload.get("thread_id"):
         return "codex:" + str(payload["thread_id"])
+    if payload.get("tool") == "hermes" and payload.get("hermes_session_source"):
+        return "hermes:" + str(payload["hermes_session_source"])
     return "session:" + str(payload.get("session"))
 
 
@@ -149,6 +151,14 @@ def send_payload(payload):
                                  payload.get("thread_id", ""),
                                  payload.get("source", "")))
         subject = "[asco] %s" % payload["session"]
+    elif payload.get("tool") == "hermes":
+        human = ("Hermes Assembly seat launched on %s: %s (team %s, agent %s, "
+                 "Hermes source %s, Hermes session %s)" % (
+                     payload.get("host", HOST_LABEL), payload["session"],
+                     payload.get("team", ""), payload.get("agent", ""),
+                     payload.get("hermes_session_source", ""),
+                     payload.get("hermes_session_id", "pending")))
+        subject = "[ashe] %s" % payload["session"]
     else:
         human = ("Assembly session launched on %s: %s (team %s, agent %s, "
                  "source %s)" % (payload.get("host", HOST_LABEL),
@@ -231,12 +241,16 @@ def main():
     ap.add_argument("--agent", default="")
     ap.add_argument("--cwd", default="")
     ap.add_argument("--source", default="asgo")
-    ap.add_argument("--tool", default="claude", choices=["claude", "codex"],
-                    help="which worker created the handle (default claude)")
+    ap.add_argument("--tool", default="claude", choices=["claude", "codex", "hermes"],
+                    help="which runner created the handle (default claude)")
     ap.add_argument("--claude-session-id", default="",
                     help="the Claude session id asgo chose for the seat")
     ap.add_argument("--thread-id", default="",
                     help="Codex thread id (the handle when --tool codex)")
+    ap.add_argument("--hermes-session-id", default="",
+                    help="Hermes session id when the runner can observe it")
+    ap.add_argument("--hermes-session-source", default="",
+                    help="stable Hermes --source correlation key")
     ap.add_argument("--test", action="store_true")
     ap.add_argument("--registry-only", action="store_true",
                     help="append to registry without sending or queueing")
@@ -274,6 +288,11 @@ def main():
         if args.tool == "claude" and args.claude_session_id:
             payload["claude_session_id"] = args.claude_session_id
             payload["remote_name"] = args.thread_id
+        if args.tool == "hermes":
+            if args.hermes_session_source:
+                payload["hermes_session_source"] = args.hermes_session_source
+            if args.hermes_session_id:
+                payload["hermes_session_id"] = args.hermes_session_id
         if args.test:
             payload["test"] = True
 

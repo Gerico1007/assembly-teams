@@ -280,6 +280,97 @@ ASCO_AIDE
   return 0
 }
 
+# ashe <A1-A5> <short-name> [-a|--dry-run]: start a Hermes-native Assembly
+# seat. It intentionally does not install a Claude agent or reuse a Codex
+# thread: the default Hermes profile stays native and receives the selected
+# Assembly persona only as a process-scoped system prompt.
+ashe() {
+  local team="${1:-}" agent dir short session persona source source_q tmux_target_q model="" model_q toolsets="" toolsets_q launch rc word dry=0 attach=""
+  local teams="$ASSEMBLY_TEAMS_HOME/bin/asgo-teams"
+  local -a mct_args=()
+  case "${1:-}" in
+    -h|--help|"")
+      cat <<'ASHE_AIDE'
+ashe : ouvre un siège Hermes natif pour une équipe de l'Assemblée.
+
+UTILISATION
+  ashe <équipe> <nom-court> [-a] [--dry-run]
+
+Le titre devient <équipe>H-<nom-court>. ASHE garde le profil Hermes par
+défaut, charge la persona de l'équipe pour ce seul siège, et n'emploie jamais
+les identifiants, les options Remote Control ou les agents de Claude.
+ASHE_AIDE
+      return 0 ;;
+  esac
+  if ! agent=$("$teams" agent "$team") || ! dir=$("$teams" home "$team"); then
+    echo "ashe: $("$teams" choices en)" >&2
+    return 2
+  fi
+  short="${2:-}"
+  if [[ ${short,,} == "${team,,}h-"* ]]; then
+    short=${short:${#team}+2}
+  elif [[ ${short,,} == "${team,,}-"* ]]; then
+    short=${short:${#team}+1}
+  fi
+  if [ -z "$short" ]; then
+    echo "ashe: il faut un nom court (ashe <équipe> <nom-court>)" >&2
+    return 2
+  fi
+  shift 2
+  while [ $# -gt 0 ]; do
+    word=$1
+    case "$word" in
+      -a) attach=1; shift ;;
+      --dry-run) dry=1; shift ;;
+      --model|--toolsets)
+        if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
+          echo "ashe: $word exige une valeur" >&2
+          return 2
+        fi
+        if [ "$word" = "--model" ]; then model=$2; else toolsets=$2; fi
+        shift 2 ;;
+      *) echo "ashe: option inconnue: $word" >&2; return 2 ;;
+    esac
+  done
+  if ! persona=$("$ASSEMBLY_TEAMS_HOME/bin/asgo-agents" body "$agent") || [ -z "$persona" ]; then
+    echo "ashe: pas de persona pour $team" >&2
+    return 3
+  fi
+  session="$team"H-"$short"
+  source="asgo-hermes:$session"
+  printf -v source_q '%q' "$source"
+  printf -v tmux_target_q '%q' "=$session:"
+  launch="tmux set-option -t $tmux_target_q @asgo-tool hermes; tmux set-option -t $tmux_target_q @asgo-hermes-source $source_q; exec hermes"
+  if [ -n "$model" ]; then
+    printf -v model_q '%q' "$model"
+    launch+=" --model $model_q"
+  fi
+  launch+=" --skills assembly-hermes-seat --pass-session-id chat"
+  if [ -n "$toolsets" ]; then
+    # Names joined by commas, so the launch line carries them as written:
+    # printf %q would escape each comma (terminal\,file).
+    if [[ ! $toolsets =~ ^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$ ]]; then
+      echo "ashe: --toolsets attend des noms séparés par des virgules: $toolsets" >&2
+      return 2
+    fi
+    launch+=" --toolsets $toolsets"
+  fi
+  launch+=" --source $source_q"
+  # --no-name is essential: otherwise mct appends Claude Code's -n <session>.
+  mct_args=(new "$team" "$session" --cwd "$dir" --launch "$launch" --no-name -d)
+  [ -n "$attach" ] && mct_args+=(-a)
+  mct_args+=(--env "HERMES_EPHEMERAL_SYSTEM_PROMPT=$persona")
+  [ "$dry" -eq 1 ] && mct_args+=(--dry-run)
+  # The rendered table, as asgo and asco give mct: folders written in full.
+  MIADI_TEAMS_FILE=~/.config/assembly/teams.json mct "${mct_args[@]}"
+  rc=$?
+  if [ $rc -eq 0 ] && [ $dry -eq 0 ] && command -v asgo-notify >/dev/null 2>&1; then
+    ( asgo-notify --session "$session" --team "$team" --agent "$agent" --cwd "$dir" \
+        --source ashe --tool hermes --hermes-session-source "$source" >/dev/null 2>&1 & )
+  fi
+  return $rc
+}
+
 # _assembly_draft_args <asgo|asco> <draft name> [team] [-d]: read a draft's words.
 _assembly_draft_args() {
   local wrapper=$1 draft=$2 detach=0 team="" word
