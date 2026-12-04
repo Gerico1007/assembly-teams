@@ -18,6 +18,19 @@ teams (A1 to A5).
   systemd user timer) catches team sessions started some other way.
 - `email-notify` is the bridge from any agent to the agent that receives
   the emails (Sugi, on the maintainer's host) when a piece of work ends: a release, a finished task, or an alert for the human lead.
+- `ashe <team> <short-name> [-a] [--model M] [--toolsets a,b] [--dry-run]`
+  opens a Hermes seat of that team, titled `<team>H-<short-name>`. Hermes keeps
+  its default profile. The team agent's persona reaches this seat alone
+  (`HERMES_EPHEMERAL_SYSTEM_PROMPT`), with the seat skill
+  `skills/assembly-hermes-seat`. No Claude flag, agent or Remote Control is
+  used. The tmux session carries `@asgo-tool hermes` and the Hermes source tag
+  `asgo-hermes:<session>`, which the registry and the watcher keep.
+- A launch manifest (`bin/assembly-manifest`, `bin/assembly-launch`) declares
+  one seat in a JSON file: team, agent, folder, runner (`claude`, `codex` or
+  `hermes`), model, the Hermes toolsets of a Hermes seat, and the Hermes tools
+  lent to a Claude or Codex seat through `bin/asgo-hermes-mcp`, an MCP server
+  limited to a whitelist. A manifest holds no credential, and Jev stays
+  `disabled` until it exists on the host.
 
 The help printed by `asgo` and `asco` is in French.
 
@@ -45,7 +58,12 @@ issues, once they have run here.
 ## Layout
 
 ```
-shell/asgo.sh          asgo() and asco(), sourced from ~/.bashrc
+shell/asgo.sh          asgo(), asco() and ashe(), sourced from ~/.bashrc
+bin/assembly-install   puts this checkout in force: rendered table, ~/.local/bin links, Hermes seat skill (copied)
+bin/assembly-manifest  checks a launch manifest; gives the MCP config of its Hermes tools
+bin/assembly-launch    plans or starts the seat a manifest describes, through asgo, asco or ashe
+bin/asgo-hermes-mcp    Hermes tools as an MCP server, narrowed to the Assembly whitelist
+skills/assembly-hermes-seat/  the skill every ashe seat preloads
 bin/asco-launch        Codex app-server client (WebSocket JSON-RPC over the daemon's unix socket)
 bin/asgo-notify        registry line + email, fail-silent
 bin/asgo-watch         registers team sessions and Codex threads started outside asgo
@@ -198,20 +216,28 @@ team agents in `agents/` as templates, with their persona given to Codex
 threads too, the drafts (`asdraft`, `asxdraft`) and the session id chosen at
 each `asgo` launch.
 
+Done on 2026-12-04: ASHE slice 1 (`ashe`, the seat skill, Hermes in the
+registry and the watcher), slice 2 (the launch manifest, `assembly-launch`,
+the Hermes MCP bridge), and the install step: `bin/assembly-install` writes
+`asgo-teams render` (folders expanded) to `~/.config/assembly/teams.json`,
+links the commands of `bin/` into `~/.local/bin` and copies the seat skill into
+`~/.hermes/skills/assembly/`. Run it after every pull.
+
 Not yet:
 
-- `shell/asgo.sh` still calls the `mct` found on `PATH`. The switch to the
-  pinned copy comes with the install step (S4).
-- `teams/teams.json` writes folders as `~/…`. mct compares folders as absolute
-  paths, so the install step will write `asgo-teams render` (folders expanded)
-  to `~/.config/assembly/teams.json`.
-- There is no install script yet.
+- `shell/asgo.sh` still calls the `mct` found on `PATH`, not the pinned copy (S4).
+- The launchers do not pass a manifest's MCP config to Claude Code or Codex:
+  `assembly-launch --plan` prints it with `"mcp_wired": false`.
+- ASTGO, the team mode with one Hermes supervisor seat, is designed in
+  `~/salix/ASHE-ASTGO-BRIEF-261203.md` and not built.
 
 Tests, none of which starts a session or sends mail: `tests/test_teams.sh`,
-`tests/test_asgo.sh`, `tests/test_agents.sh`, `tests/test_email_notify.sh`.
+`tests/test_asgo.sh`, `tests/test_agents.sh`, `tests/test_email_notify.sh`,
+`tests/test_ashe.sh`, `tests/test_manifest.sh`, `tests/test_install.sh`.
 
 ## Requirements
 
 bash, tmux, Node 22 or later, Python 3, Claude Code (`claude --agent <name>`
 with the team agents in `~/.claude/agents/`), the Codex CLI with its
-app-server daemon for `asco`, and msmtp for the email.
+app-server daemon for `asco`, Hermes (`hermes`, its agent in
+`~/.hermes/hermes-agent`) for `ashe` and `asgo-hermes-mcp`, and msmtp for the email.

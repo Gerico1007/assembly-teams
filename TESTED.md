@@ -11,6 +11,7 @@ adds a dated entry below, with the test session that proved it.
 | Python | 3.13.5 | system |
 | tmux | 3.7c | system |
 | msmtp | 1.8.24 | system |
+| Hermes Agent | v0.14.0 (2026.5.16), in `~/.hermes/hermes-agent` | not pinned: Hermes updates itself |
 
 ## 2026-11-29, step S1
 
@@ -59,3 +60,14 @@ Gerico1007: Sugi is the name of the agent that receives, not of the tool. `bin/s
 - `asdraft A1` / `asxdraft A3` take the team: `asgo A1 A1-` and `asco A3 ` typed, an unknown team refused (exit 2). `tests/test_asgo.sh`: 35 checks. On the host, `asdraft A1 -d` created `asdraft-A1-2611292220` with `asgo A1 A1--2611292220` typed and the cursor right after `A1-` (column 33).
 - `asco` opens a tmux session named after the thread, on its team, running `codex resume <thread>`. `tests/test_asgo.sh`: 37 checks. On the host: `asco A5 tmux-test-2611292230 …` created thread `01a22a81-617c-79c1-96f9-82a4537e74d8` (agent synth) and tmux session `A5X-tmux-test-2611292230`, `@miadi-team` A5, pane running `codex` in the team folder. That `codex` process is connected by a unix socket to the shared Codex daemon (`/tmp/codex-daemon-1000/…`), so it shows the thread the ChatGPT app shows. Codex stopped first on its own question "Hooks need review: 12 hooks are new or changed", left for the person to answer.
 - Names carry their team once: `asgo A1 studio` and `asgo A1 A1-studio` both start `A1-studio`, `asco A1 studio`, `asco A1 A1-studio` and `asco A1 A1X-studio` all title `A1X-studio`, `asdraft A1` types `asgo A1 `. `tests/test_asgo.sh`: 40 checks. On the host, `asgo A1 studio --dry-run` and `asgo A1 A1-studio --dry-run` through the real mct both plan `tmux new-session -d -s A1-studio`, and the registry stayed at 101 lines.
+
+## 2026-12-04, ASHE, the launch manifest and the install step
+
+By ♠️ Nyro (session `A4-chimera-queue-incident-261204`) on eury. The base of ASHE (`ashe`, the Hermes payload in `asgo-notify`, the Hermes marker in `asgo-watch`, `tests/test_ashe.sh`, `tests/test_manifest.sh`) was written on 2026-12-03 by the session `A2-hermes-asgo-lab-2612031405` and left uncommitted.
+
+- Suites: `test_teams.sh` 9, `test_asgo.sh` 40, `test_agents.sh` 17, `test_email_notify.sh` 15, `test_ashe.sh` 13, `test_manifest.sh` 7, `test_install.sh` 8 checks, none failing. Before: `test_ashe.sh` failed its toolsets check (`printf %q` wrote `terminal\,file`), and `test_manifest.sh` failed 4 of 5 because `bin/assembly-manifest`, `bin/assembly-launch` and `bin/asgo-hermes-mcp` did not exist.
+- The seat skill: Hermes refuses an unknown preloaded skill (`ValueError: Unknown skill(s)`, `cli.py`), and `assembly-hermes-seat` existed nowhere. Now in `skills/`, copied by `assembly-install`. Hermes' own `build_preloaded_skills_prompt` answered `loaded: ['assembly-hermes-seat'] missing: []`. A symlinked copy loaded too, with a warning that its real path is outside `~/.hermes/skills`, hence the copy.
+- A live seat: `ashe A4 nyro-probe` (bell stubbed) opened `A4H-nyro-probe` in `~/.agents/briefs` with `@miadi-team A4`, `@asgo-tool hermes`, `@asgo-hermes-source asgo-hermes:A4H-nyro-probe`. Hermes reached its prompt with `Activated skills: assembly-hermes-seat`, the Nyro persona whole in `HERMES_EPHEMERAL_SYSTEM_PROMPT` (apostrophes kept). No message was sent to the model. The session was then closed.
+- The MCP bridge: `asgo-hermes-mcp --tools web_search,skills_list` answered `initialize` and listed `skills_list` alone. Hermes skips `web_search` and `web_extract` on this host: no web backend (Firecrawl) is configured. `skill_view` and `skills_list` register.
+- `assembly-install` on eury: the table written from `asgo-teams render` (old one kept as `teams.json.bak-2612041223`), `asgo-watch` and `asco-launch` in `~/.local/bin` replaced by links (the copies of 2026-11-28 kept as `.bak-2612041223`), `assembly-manifest`, `assembly-launch`, `asgo-hermes-mcp` linked, the seat skill copied. `asgo-agents check`: same for the five. A second run changed nothing.
+
