@@ -26,12 +26,12 @@ l'outil.
 
 Ne notifie pas :
 
-- au début d'une session, ni à chaque étape intermédiaire ;
+- au début d'une session, ni à chaque petite étape ;
 - un travail qui n'est pas fini ou pas vérifié ;
 - un essai ou un brouillon (utilise `--dry-run`) ;
 - deux fois le même travail.
 
-Une notification par travail terminé.
+Une notification par travail terminé. Dans un long travail, envoie aussi de temps en temps un point d'étape (`done`) sur une partie finie et vérifiée, pour que Sugi sache où tu en es (demande de Gérico, 2026-12-04).
 
 ## La commande
 
@@ -120,7 +120,8 @@ email-notify --type done --project jamai-docs --agent synth \
 - **Vérifie avant d'envoyer.** Sugi vérifie le fait avant d'agir : une `release` sans étiquette ou un `done` sans commit sera repéré. Envoie seulement ce que tu as constaté.
 - **Résumé court**, une phrase, au passé, sans jargon interne.
 - **Des liens qui prouvent** : le commit, l'étiquette, la page publiée. Pas de lien privé.
-- **Une notification par travail terminé.** Pas de spam : pas de notification de progression, pas de doublon.
+- **Dis où tu es, à chaque courriel.** Le JSON porte déjà l'hôte et la session tmux. Écris dans le résumé le dossier ou le fichier où se trouve le travail, pour que Sugi puisse orienter Gérico vers le bon fil.
+- **Une notification par travail ou par partie finie.** Pas de spam : pas de doublon, pas de point d'étape sur une partie qui n'est pas finie.
 - **L'instruction** est une demande courte et routinière : annoncer, rappeler, prévenir Gerico1007. Sugi ne fait que les actions routinières que ce schéma borne. Tout ce qui est nouveau ou conséquent, il le remonte d'abord à Gerico1007.
 - **Rien de secret** : pas de jeton, pas de mot de passe, pas d'adresse personnelle dans le résumé, l'instruction ou les liens.
 - **Si tu n'es pas sûr**, lance d'abord avec `--dry-run`.
