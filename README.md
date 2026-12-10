@@ -1,14 +1,15 @@
 # assembly-teams
 
-The home of `asgo` and `asco`, the launchers of the G.Music Assembly's five
-teams (A1 to A5).
+The home of `asgo`, `asgox`/`asco` and `asgoh`/`ashe`, the launchers of the
+G.Music Assembly's five teams (A1 to A5). One family: no suffix is Claude,
+X is Codex, H is Hermes, as in the session titles (`A4-`, `A4X-`, `A4H-`).
 
 - `asgo <team> <session> ["first message"]` opens a tmux session with a Claude
   Code agent of that team, open to Remote Control, and pastes the first message
   once the agent is ready. The session's name starts with its team: `asgo A1 studio`
   opens `A1-studio`, and a name that already starts with `A1-` is kept.
   `asco` titles carry the team once the same way (`A1X-studio`).
-- `asco <team> <short-name> ["first message"] [-a]` opens a Codex thread in
+- `asco <team> <short-name> ["first message"] [-a]` (alias `asgox`) opens a Codex thread in
   the local Codex app-server daemon, so it shows in the ChatGPT app. Its title
   is `<team>X-<short-name>`. Like `asgo`, it also opens a tmux session of that
   name, on the team, where `codex resume <thread>` joins the same thread
@@ -19,7 +20,7 @@ teams (A1 to A5).
 - `email-notify` is the bridge from any agent to the agent that receives
   the emails (Sugi, on the maintainer's host) when a piece of work ends: a release, a finished task, or an alert for the human lead.
 - `ashe <team> <short-name> [-a] [--model M] [--toolsets a,b] [--dry-run]`
-  opens a Hermes seat of that team, titled `<team>H-<short-name>`. Hermes keeps
+  (alias `asgoh`) opens a Hermes seat of that team, titled `<team>H-<short-name>`. Hermes keeps
   its default profile. The team agent's persona reaches this seat alone
   (`HERMES_EPHEMERAL_SYSTEM_PROMPT`), with the seat skill
   `skills/assembly-hermes-seat`. No Claude flag, agent or Remote Control is
@@ -58,8 +59,8 @@ issues, once they have run here.
 ## Layout
 
 ```
-shell/asgo.sh          asgo(), asco() and ashe(), sourced from ~/.bashrc
-bin/assembly-install   puts this checkout in force: rendered table, ~/.local/bin links, Hermes seat skill (copied)
+shell/asgo.sh          asgo(), asgox()/asco() and asgoh()/ashe(), sourced from ~/.bashrc
+bin/assembly-install   puts this checkout in force: seeds the personal table, ~/.local/bin links, Hermes seat skill (copied)
 bin/assembly-manifest  checks a launch manifest; gives the MCP config of its Hermes tools
 bin/assembly-launch    plans or starts the seat a manifest describes, through asgo, asco or ashe
 bin/asgo-hermes-mcp    Hermes tools as an MCP server, narrowed to the Assembly whitelist
@@ -74,8 +75,8 @@ systemd/               asgo-watch.service and asgo-watch.timer (every minute)
 bin/asgo-teams         the one reader of the team table: ids, agent, folder, Codex sandbox, help, render
 bin/asgo-agents        renders the team agents from agents/ with the local config, and checks them
 agents/                the five team agents (Claude Code agent files), personal values as placeholders
-teams/teams.json       the team table: mct's fields plus each team's agent
-teams/README.md        each team's words: mct list shows them, asgo --help prints them
+teams/teams.example.json  the team table example: mct's fields plus each team's agent
+teams/README.example.md   each team's words, as an example: mct list shows them, asgo --help prints them
 config.example         the local config template
 package.json           mct, pinned to the tested version
 TESTED.md              the versions this was tested on
@@ -101,6 +102,14 @@ chmod 600 ~/.config/assembly/config
 `ASSEMBLY_TEAMS_CONFIG` names another file. Mail goes through msmtp
 (`~/.msmtprc`, not part of this repo).
 
+The team table is personal too: `~/.config/assembly/teams.json`, with each
+team's words in the `README.md` beside it. The repo holds only
+`teams/teams.example.json` and `teams/README.example.md`;
+`bin/assembly-install` seeds the personal files from the examples when they
+are missing and never overwrites them, so no one's folders are committed.
+Edit the personal files to move a team; `ASSEMBLY_TEAMS_TABLE` names another
+table.
+
 ## Drafts: asdraft and asxdraft
 
 `asdraft` prepares an `asgo` line without sending it, like `mctdraft` does for
@@ -122,7 +131,7 @@ creates it.
 
 ## The team agents
 
-Each team names an `agent` in `teams/teams.json`. Its file is
+Each team names an `agent` in the personal table. Its file is
 `agents/<agent>.md`, a Claude Code agent file whose personal values (names, the
 home folder, a server token) are placeholders such as `{{LEAD}}` and
 `{{HOME}}`. `bin/asgo-agents render <agent>` fills them from the local config.
@@ -218,10 +227,17 @@ each `asgo` launch.
 
 Done on 2026-12-04: ASHE slice 1 (`ashe`, the seat skill, Hermes in the
 registry and the watcher), slice 2 (the launch manifest, `assembly-launch`,
-the Hermes MCP bridge), and the install step: `bin/assembly-install` writes
-`asgo-teams render` (folders expanded) to `~/.config/assembly/teams.json`,
-links the commands of `bin/` into `~/.local/bin` and copies the seat skill into
+the Hermes MCP bridge), and the install step: `bin/assembly-install` links
+the commands of `bin/` into `~/.local/bin` and copies the seat skill into
 `~/.hermes/skills/assembly/`. Run it after every pull.
+
+Done on 2026-12-10: `asgox` and `asgoh` joined `asgo` as the one-family
+spellings for Codex and Hermes (`asco` and `ashe` keep working); the design
+and the runner-choice vision live in `docs/launchers-vision.md`. The team
+table and each team's words moved to personal
+config (`~/.config/assembly/teams.json` and the `README.md` beside it). The
+repo keeps `teams/*.example.*` only, and the install step seeds the personal
+files when missing and never overwrites them.
 
 Not yet:
 

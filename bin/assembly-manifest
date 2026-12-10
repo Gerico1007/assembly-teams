@@ -11,9 +11,9 @@ One manifest describes one launch, declaratively and without credentials:
   {
     "version": 1,
     "session": "forest-contract",          1 to 80 of A-Z a-z 0-9 . _ -
-    "team": "A2",                           a team of teams/teams.json
+    "team": "A2",                           a team of the personal table
     "agent": "salix",                       optional; must be the team's agent
-    "workdir": "~/salix/repos/gmtermux",    optional; the team's folder by default
+    "workdir": "~/assembly/forest",         optional; the team's folder by default
     "runner": "hermes",                     claude | codex | hermes
     "model": "default",                     optional; one plain word
     "prompt_template": "agent-body",        optional; the team agent's persona

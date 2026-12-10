@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """asgo-teams: the one reader of the Assembly's team table.
 
-The table is teams/teams.json in this repo (mct's fields, plus "agent", the
-Claude Code agent a team starts with). Each team's words are its section of
-teams/README.md, "## <id> · <name>", whose "- **Desired outcome:**" line mct
-shows in `mct list`. asgo, asco and asgo-watch ask this command instead of
-keeping their own copy.
+The table is personal: ~/.config/assembly/teams.json (mct's fields, plus
+"agent", the Claude Code agent a team starts with). The repo holds only
+teams/teams.example.json; bin/assembly-install seeds the personal table from
+it when it is missing and never overwrites it, so no one's folders are
+committed. Each team's words are its section of the README.md beside the
+table, "## <id> · <name>", whose "- **Desired outcome:**" line mct shows in
+`mct list`. asgo, asco and asgo-watch ask this command instead of keeping
+their own copy.
 
   asgo-teams ids                 one id per line
   asgo-teams choices [fr|en]     "A1, A2, A3, A4 ou A5" (en: "… or A5")
@@ -16,9 +19,9 @@ keeping their own copy.
   asgo-teams help                the team block of the asgo help, in French
   asgo-teams render              teams.json with ~ expanded, for MIADI_TEAMS_FILE
 
-The table is $ASSEMBLY_TEAMS_TABLE, else teams/teams.json beside this
-command's repo. Ids are matched exactly. Exit 0 found, 1 unknown id, 2 usage
-or unreadable table.
+The table is $ASSEMBLY_TEAMS_TABLE, else ~/.config/assembly/teams.json.
+Ids are matched exactly. Exit 0 found, 1 unknown id, 2 usage or unreadable
+table.
 """
 import json
 import os
@@ -27,8 +30,8 @@ import sys
 import textwrap
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-TABLE = os.environ.get("ASSEMBLY_TEAMS_TABLE") or os.path.join(
-    HERE, "..", "teams", "teams.json")
+TABLE = os.environ.get("ASSEMBLY_TEAMS_TABLE") or os.path.expanduser(
+    "~/.config/assembly/teams.json")
 README = os.path.join(os.path.dirname(TABLE), "README.md")
 
 
@@ -111,6 +114,9 @@ def main(argv):
         teams = load()
     except (OSError, ValueError, KeyError) as exc:
         print("asgo-teams: cannot read %s: %s" % (TABLE, exc), file=sys.stderr)
+        if isinstance(exc, FileNotFoundError):
+            print("asgo-teams: run bin/assembly-install to seed it from "
+                  "teams/teams.example.json", file=sys.stderr)
         return 2
     if cmd == "ids":
         print("\n".join(t["id"] for t in teams))

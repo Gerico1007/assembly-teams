@@ -18,15 +18,16 @@ profile, memory and skill library are not changed by it. You are that agent,
 running in Hermes. Do not say you are Claude Code or Codex, and do not say
 another provider is Hermes.
 
-| team | agent | folder |
-|---|---|---|
-| A1 Atelier | JamAI | `~/compositions-jamai` |
-| A2 Forest and machines | Salix | `~/salix/repos/gmtermux` |
-| A3 Voice and home | Aureon (reads only) | `~/salix/repos/gmusic-routine` |
-| A4 Memory and decisions | Nyro | `~/.agents/briefs` |
-| A5 Archive analysis | Synth | `~` |
+| team | agent |
+|---|---|
+| A1 Atelier | JamAI |
+| A2 Forest and machines | Salix |
+| A3 Voice and home | Aureon (reads only) |
+| A4 Memory and decisions | Nyro |
+| A5 Archive analysis | Synth |
 
-`asgo-teams` in assembly-teams is the source of this table.
+Each team's folder is personal: it lives in `~/.config/assembly/teams.json`,
+never in the repo. `bin/asgo-teams home <team>` in assembly-teams reads it.
 
 ## How the seat is found
 

@@ -4,7 +4,7 @@ set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export ASSEMBLY_TEAMS_HOME="$here" HOME="$tmp/home" ASSEMBLY_TEAMS_CONFIG="$tmp/config"
+export ASSEMBLY_TEAMS_HOME="$here" HOME="$tmp/home" ASSEMBLY_TEAMS_CONFIG="$tmp/config" ASSEMBLY_TEAMS_TABLE="$here/teams/teams.example.json"
 mkdir -p "$HOME"
 printf '%s\n' ASSEMBLY_LEAD_NAME=Lead ASSEMBLY_LEAD_ID=lead ASSEMBLY_OWNER_NAME=Owner \
   ASSEMBLY_EMOTION_RENDER_TOKEN=test-token ASSEMBLY_STUDIO_ROOT=/studio > "$ASSEMBLY_TEAMS_CONFIG"
@@ -48,6 +48,12 @@ grep -Fq -- '--tool hermes' "$bells" && grep -Fq -- '--hermes-session-source asg
   ashe A2 manifest-surface --toolsets terminal,file --dry-run >/dev/null 2>&1
   has_arg --dry-run && has_arg "tmux set-option -t =A2H-manifest-surface: @asgo-tool hermes; tmux set-option -t =A2H-manifest-surface: @asgo-hermes-source asgo-hermes:A2H-manifest-surface; exec hermes --skills assembly-hermes-seat --pass-session-id chat --toolsets terminal,file --source asgo-hermes:A2H-manifest-surface" \
     && ok "ashe applies a manifest toolset only to its launch" || bad "ashe manifest toolsets"
+
+# The one-family alias: asgoh is ashe, same H title, same launch.
+: > "$calls"
+asgoh A2 alias-h --dry-run >/dev/null 2>&1
+has_arg A2H-alias-h && has_arg --dry-run && ok "asgoh opens the Hermes seat ashe would" || bad "asgoh alias"
+asgoh --help 2>/dev/null | grep -q "asgoh" && ok "asgoh help names the family" || bad "asgoh help"
 
   # The original launcher path remains untouched by calling ASHE.
 : > "$calls"

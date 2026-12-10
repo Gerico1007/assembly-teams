@@ -4,12 +4,12 @@
    "agent_lead": "JamAI",
    "agent": "jamai",
    "folders": [
-    "~/compositions-jamai",
-    "~/Recordings-jamai"
+    "~/assembly/atelier",
+    "~/assembly/recordings"
    ],
-   "human_lead": "Gerico1007",
+   "human_lead": "your-name",
    "id": "A1",
-   "level": "Gerico1007's music",
+   "level": "your music",
    "name": "Atelier",
    "name_patterns": [
     "^atelier-"
@@ -19,11 +19,11 @@
    "agent_lead": "Salix",
    "agent": "salix",
    "folders": [
-    "~/salix/repos/gmtermux"
+    "~/assembly/forest"
    ],
-   "human_lead": "Gerico1007",
+   "human_lead": "your-name",
    "id": "A2",
-   "level": "Gerico1007's devices",
+   "level": "your devices",
    "name": "Forest and machines",
    "name_patterns": [
     "^forest-"
@@ -36,11 +36,11 @@
     "sandbox": "read-only"
    },
    "folders": [
-    "~/salix/repos/gmusic-routine"
+    "~/assembly/voice"
    ],
-   "human_lead": "Gerico1007",
+   "human_lead": "your-name",
    "id": "A3",
-   "level": "how the work reaches Gerico1007",
+   "level": "how the work reaches you",
    "name": "Voice and home",
    "name_patterns": [
     "^voice-"
@@ -50,9 +50,9 @@
    "agent_lead": "Nyro",
    "agent": "nyro",
    "folders": [
-    "~/.agents/briefs"
+    "~/assembly/memory"
    ],
-   "human_lead": "Gerico1007",
+   "human_lead": "your-name",
    "id": "A4",
    "level": "what the Assembly remembers",
    "name": "Memory and decisions",
@@ -66,7 +66,7 @@
    "folders": [
     "~"
    ],
-   "human_lead": "Gerico1007",
+   "human_lead": "your-name",
    "id": "A5",
    "level": "finding things in the computer",
    "name": "Archive analysis",

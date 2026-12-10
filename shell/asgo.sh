@@ -1,7 +1,10 @@
-# asgo and asco: start an Assembly session (Claude, through mct) or a Codex thread.
+# asgo, asgox/asco and asgoh/ashe: start an Assembly seat in Claude
+# (through mct), Codex or Hermes. One family: no suffix is Claude, X is
+# Codex, H is Hermes, as in the session titles (A4-, A4X-, A4H-).
 # Source this file from ~/.bashrc.
 
-# The repo this file lives in. bin/asgo-teams reads its team table (teams/),
+# The repo this file lives in. bin/asgo-teams reads the personal team
+# table (~/.config/assembly/teams.json),
 # the one place a team's id, agent and folder are written.
 ASSEMBLY_TEAMS_HOME="${ASSEMBLY_TEAMS_HOME:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 
@@ -85,12 +88,18 @@ asgo() {
   case "${1:-}" in
     -h|--help|"")
       # Aide réécrite le 2026-11-28. Le bloc LES ÉQUIPES et la liste des
-      # équipes viennent de teams/ (asgo-teams), il n'y a rien à recopier ici.
+      # équipes viennent de la table personnelle (asgo-teams), rien à recopier ici.
       cat <<'ASGO_AIDE'
 asgo : ouvre une session de travail avec un agent de l'Assemblée.
 
 UTILISATION
   asgo <équipe> <nom-de-session> ["premier message"] [-a]
+
+LA FAMILLE
+  asgo   Claude   titre <équipe>-<nom>    (ex. A4-note)
+  asgox  Codex    titre <équipe>X-<nom>   (ex. A4X-note; asco dit la même chose)
+  asgoh  Hermes   titre <équipe>H-<nom>   (ex. A4H-note; ashe dit la même chose)
+  Même équipe, même agent, même dossier : seul le moteur change.
 
 ASGO_AIDE
       printf '  <équipe>            %s (voir LES ÉQUIPES)\n' "$("$teams" choices fr)"
@@ -136,7 +145,7 @@ AVANCÉ
 ASGO_AIDE
       return 0 ;;
   esac
-  # The team's agent and folder, from the table (teams/teams.json).
+  # The team's agent and folder, from the personal table.
   if ! agent=$("$teams" agent "$1") || ! dir=$("$teams" home "$1"); then
     echo "asgo: $("$teams" choices en)" >&2
     return 2
@@ -187,11 +196,13 @@ asco() {
   case "${1:-}" in
     -h|--help|"")
       cat <<'ASCO_AIDE'
-asco : ouvre un fil Codex dans le démon local (visible dans ChatGPT), et
-       une session tmux du même nom où Codex suit ce fil, comme asgo.
+asco (alias asgox) : ouvre un fil Codex dans le démon local (visible dans
+       ChatGPT), et une session tmux du même nom où Codex suit ce fil, comme asgo.
+       Famille : asgo = Claude, asgox/asco = Codex (X), asgoh/ashe = Hermes (H).
 
 UTILISATION
   asco <équipe> <nom-court> ["premier message"] [-a]
+  asgox <équipe> <nom-court> ["premier message"] [-a]
 
 ASCO_AIDE
       printf '  <équipe>       %s — même dossier que l'"'"'équipe asgo\n' "$("$teams" choices fr)"
@@ -215,7 +226,7 @@ EXEMPLE
 ASCO_AIDE
       return 0 ;;
   esac
-  # The team's folder, from the table (teams/teams.json).
+  # The team's folder, from the personal table.
   if ! dir=$("$teams" home "$1"); then
     echo "asco: $("$teams" choices en)" >&2
     return 2
@@ -291,10 +302,12 @@ ashe() {
   case "${1:-}" in
     -h|--help|"")
       cat <<'ASHE_AIDE'
-ashe : ouvre un siège Hermes natif pour une équipe de l'Assemblée.
+ashe (alias asgoh) : ouvre un siège Hermes natif pour une équipe.
+       Famille : asgo = Claude, asgox/asco = Codex (X), asgoh/ashe = Hermes (H).
 
 UTILISATION
   ashe <équipe> <nom-court> [-a] [--dry-run]
+  asgoh <équipe> <nom-court> [-a] [--dry-run]
 
 Le titre devient <équipe>H-<nom-court>. ASHE garde le profil Hermes par
 défaut, charge la persona de l'équipe pour ce seul siège, et n'emploie jamais
@@ -370,6 +383,13 @@ ASHE_AIDE
   fi
   return $rc
 }
+
+# The one-family spellings (Gérico, 2026-12-10): asgo is Claude, asgox is
+# Codex and asgoh is Hermes, matching the X and H in session titles.
+# asco and ashe keep working; these only delegate, arguments and failures
+# included, so the three engines keep their own interfaces.
+asgox() { asco "$@"; }
+asgoh() { ashe "$@"; }
 
 # _assembly_draft_args <asgo|asco> <draft name> [team] [-d]: read a draft's words.
 _assembly_draft_args() {

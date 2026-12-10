@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The team table: one entry per team, its words in README.md, mct reads both.
+# The example team table: one entry per team, its words in README.example.md, mct reads both.
 # Changes nothing on the host.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,7 +16,7 @@ for id in $ids; do
   agent=$("$teams" agent "$id") && [ -n "$agent" ] || { bad "$id has no agent"; continue; }
   home=$("$teams" home "$id") || { bad "$id has no folder"; continue; }
   case "$home" in /*) ;; *) bad "$id folder not absolute after expansion: $home" ;; esac
-  grep -q "^## $id · " "$here/teams/README.md" && ok "$id: agent $agent, README section" || bad "$id has no README section"
+  grep -q "^## $id · " "$here/teams/README.example.md" && ok "$id: agent $agent, README section" || bad "$id has no README section"
   if [ -d "$HOME/.claude/agents" ]; then
     [ -f "$HOME/.claude/agents/$agent.md" ] || note "$id: no $HOME/.claude/agents/$agent.md on this host"
   fi
@@ -25,7 +25,7 @@ done
 "$teams" render > "$tmp/teams.json" && ! grep -q '"~' "$tmp/teams.json" && ok "render expands ~" || bad "render"
 mct="$here/node_modules/.bin/mct"
 if [ -x "$mct" ]; then
-  cp "$here/teams/README.md" "$tmp/README.md"
+  cp "$here/teams/README.example.md" "$tmp/README.md"
   MIADI_TEAMS_FILE="$tmp/teams.json" "$mct" list --json | python3 -c '
 import sys, json
 d = json.load(sys.stdin)

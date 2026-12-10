@@ -3,6 +3,7 @@
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
+export ASSEMBLY_TEAMS_TABLE="$here/teams/teams.example.json"
 trap 'rm -rf "$tmp"' EXIT
 workdir=$("$here/bin/asgo-teams" home A2)
 

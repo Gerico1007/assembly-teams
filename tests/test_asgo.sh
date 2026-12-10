@@ -5,7 +5,7 @@ set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export ASSEMBLY_TEAMS_HOME="$here" ASCO_LAUNCH=asco-launch
+export ASSEMBLY_TEAMS_HOME="$here" ASCO_LAUNCH=asco-launch ASSEMBLY_TEAMS_TABLE="$here/teams/teams.example.json"
 # A home of its own: asgo installs the team agent into ~/.claude/agents/.
 export HOME="$tmp/home" ASSEMBLY_TEAMS_CONFIG="$tmp/config"
 mkdir -p "$HOME"
@@ -36,6 +36,14 @@ asgo A2 s-dry --dry-run >/dev/null 2>&1; settle
 grep -q -- '--dry-run' "$calls" && [ ! -s "$bells" ] && ok "asgo --dry-run: plan asked, no bell" || bad "asgo --dry-run rang the bell"
 
 asgo NOPE x >/dev/null 2>&1; [ $? = 2 ] && ok "asgo unknown team: exit 2" || bad "asgo unknown team"
+
+# the one-family alias: asgox is asco, same title, same thread call
+: > "$calls"; : > "$bells"
+asgox A1 aliasx "hello" >/dev/null 2>&1; settle
+grep -q -- "--title A1X-aliasx --cwd $("$teams" home A1) --instructions-file " "$calls" \
+  && ok "asgox A1 opens the Codex thread asco would" || { bad "asgox alias"; cat "$calls"; }
+asgox --help 2>/dev/null | grep -q "asgox" && asgo --help 2>/dev/null | grep -q "asgoh" \
+  && ok "help shows the asgo/asgox/asgoh family" || bad "family help"
 
 # names: the team in front once
 : > "$calls"; asgo A1 A1-studio >/dev/null 2>&1; asgo A1 a1-lower >/dev/null 2>&1; settle

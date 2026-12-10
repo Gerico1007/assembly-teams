@@ -2,8 +2,9 @@
 # assembly-install [--dry-run]: put this checkout in force on this host.
 #
 # What it does, each step idempotent:
-#   1. writes `asgo-teams render` (folders in full) to ~/.config/assembly/teams.json,
-#      the table asgo, asco and ashe give mct;
+#   1. seeds the personal team table and words in ~/.config/assembly/ from
+#      teams/*.example.* when they are missing, and expands ~ in the table's
+#      folders in full for mct; a personal table is never overwritten;
 #   2. links the commands of bin/ into ~/.local/bin, so the watcher, the bell and
 #      the manifest tools run this checkout and not an old copy;
 #   3. copies skills/assembly-hermes-seat into ~/.hermes/skills/assembly/, the skill
@@ -19,22 +20,45 @@ dry=0
 case "${1:-}" in
   --dry-run) dry=1 ;;
   "") ;;
-  -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "assembly-install: usage: assembly-install [--dry-run]" >&2; exit 2 ;;
 esac
 stamp=$(date +%y%m%d%H%M)
 say() { echo "assembly-install: $*"; }
 do_() { if [ $dry -eq 1 ]; then say "would: $*"; else "$@"; fi; }
 
-# 1. The rendered team table.
-table="$HOME/.config/assembly/teams.json"
-rendered=$("$here/bin/asgo-teams" render) || { say "asgo-teams render failed"; exit 1; }
-if [ -f "$table" ] && [ "$(cat "$table")" = "$rendered" ]; then
-  say "table: same ($table)"
+# 1. The personal team table and words. The repo holds examples only, so
+#    no one's folders are committed; what is personal stays personal.
+config_dir="$HOME/.config/assembly"
+table="$config_dir/teams.json"
+words="$config_dir/README.md"
+do_ mkdir -p "$config_dir"
+if [ -f "$table" ]; then
+  # Normalize only: mct compares folders in full, so expand ~ in place.
+  # The values are the person's own and are kept.
+  rendered=$("$here/bin/asgo-teams" render) || { say "asgo-teams render failed"; exit 1; }
+  if [ "$(cat "$table")" = "$rendered" ]; then
+    say "table: same ($table) [personal, kept]"
+  else
+    do_ cp -p "$table" "$table.bak-$stamp"
+    if [ $dry -eq 1 ]; then say "would: expand ~ in $table (personal values kept)"
+    else printf '%s\n' "$rendered" > "$table" && chmod 660 "$table" && say "table: folders expanded in full ($table) [personal values kept]"; fi
+  fi
 else
-  [ -f "$table" ] && do_ cp -p "$table" "$table.bak-$stamp"
-  if [ $dry -eq 1 ]; then say "would: write $table from asgo-teams render"
-  else mkdir -p "$(dirname "$table")" && printf '%s\n' "$rendered" > "$table" && chmod 660 "$table" && say "table: written ($table)"; fi
+  rendered=$(ASSEMBLY_TEAMS_TABLE="$here/teams/teams.example.json" "$here/bin/asgo-teams" render) \
+    || { say "asgo-teams render of the example failed"; exit 1; }
+  if [ $dry -eq 1 ]; then say "would: seed $table from teams/teams.example.json"
+  else printf '%s\n' "$rendered" > "$table" && chmod 660 "$table" && say "table: seeded from teams/teams.example.json ($table) - edit it, it is yours"; fi
+fi
+if [ -L "$words" ]; then
+  # The words used to live in the repo behind this link; make them personal.
+  if [ $dry -eq 1 ]; then say "would: replace the link $words by a personal copy of its target"
+  else cp -L "$words" "$words.tmp-$stamp" && mv "$words.tmp-$stamp" "$words" && say "words: made personal ($words)"; fi
+elif [ -f "$words" ]; then
+  say "words: same ($words) [personal, kept]"
+else
+  if [ $dry -eq 1 ]; then say "would: seed $words from teams/README.example.md"
+  else cp "$here/teams/README.example.md" "$words" && say "words: seeded from teams/README.example.md ($words) - edit it, it is yours"; fi
 fi
 
 # 2. The commands.
