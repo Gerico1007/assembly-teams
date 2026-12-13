@@ -86,6 +86,7 @@ MIADI_DRAFT_SESSION_ID=11111111-2222-3333-4444-555555555555 asgo A4 s-used >/dev
 # the real bell records the id (registry only: nothing is mailed)
 "$here/bin/asgo-notify" --session s-reg --team A4 --agent nyro --cwd "$HOME" --source test --claude-session-id "$sid" --registry-only
 grep -q "\"claude_session_id\": \"$sid\"" "$HOME/.miadi/session-registry.jsonl" && ok "asgo-notify writes claude_session_id in the registry" || bad "registry without claude_session_id"
+grep -q '"remote_name": "s-reg"' "$HOME/.miadi/session-registry.jsonl" && ok "asgo-notify keeps remote_name as the session name for a Claude seat" || bad "remote_name lost for a Claude seat"
 
 # asdraft and asxdraft, with a stand-in tmux: nothing is created
 tmuxlog="$tmp/tmux"
