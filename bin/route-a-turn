@@ -12,7 +12,12 @@ machine decisions/route-a-turn.smdf.json, and this script does what that event s
                  with asgo, the brief as its first read. In mode propose (the default) it proposes
   propose        a line on Gérico's screen: which team, which brief, the run's id
   propose_relay  the same, naming that a running session holds the work
-  hold, ask      a line on Gérico's screen, nothing else
+  hold           a line on Gérico's screen, nothing else
+  ask            the question the turn leaves with Gérico goes to the open-question model (Mia episode
+                 companion, jgwill/miadi-orchestration-kit): when the seat may settle it (a reversible
+                 detail of the work, or a record that answers it), the stop is blocked once and the seat
+                 decides and says why; otherwise it waits for Gérico. Either way it is a card on the
+                 decision desk, ~/.miadi/route-a-turn/desk/index.html, and a question for Gérico rings Sugi
   nothing        nothing
 
 Nothing here may stop a seat because of its own failure: every error ends with exit 0 and a line in
@@ -25,6 +30,9 @@ Switches:
   MIADI_BRIEF_DEPTH              how many automatic starts lead to this seat, default 0
   MIADI_SMCX                     the smcx binary, default smcx on PATH
   MIADI_ROUTE_ANSWERS            a JSON answers file in place of the engine (tests)
+  MIADI_OPEN_QUESTION_ANSWERS    the same for the open-question model; MIADI_OPEN_QUESTION_LEDGER its ledger
+  MIADI_OPEN_QUESTION_DOC        the open-question model, default the kit checkout, then the plugin cache
+  MIADI_ROUTE_ALERT              0: a question for Gérico rings nobody (default 1: email-notify --type alert)
   MIADI_ROUTE_LEDGER             where the run's line goes, default the model's rulings.ledger (tests)
   MIADI_ROUTE_STATE              where acts.jsonl and errors.log go, default ~/.miadi/route-a-turn
 
@@ -35,6 +43,8 @@ Without it every rule_aN is 0 and `start` cannot happen.
 Usage:
   route-a-turn hook                       Stop hook, JSON on stdin
   route-a-turn run --turn FILE [--seat NAME] [--brief PATH]... [--dry]
+  route-a-turn card --seat S --question Q --status S [--answer A] [--link L]... [--audio A]...
+  route-a-turn desk                       render the decision desk again
 """
 import argparse
 import json
@@ -258,7 +268,180 @@ def launch(team, brief, seat, run_id, depth, table):
     return name, r.returncode
 
 
+# ── A question the turn leaves with Gérico: does the seat settle it, or does it reach a person? ──────────────
+
+KIT = Path("/workspace/repos/jgwill/miadi-orchestration-kit/claude/mia-episode-companion/decisions/open-question.dmdf.json")
+SETTLED = {"apply_the_record", "agent_answers", "agent_answers_person_reviews"}
+STATUS = {"apply_the_record": "settled by the seat from the record", "agent_answers": "settled by the seat, for review",
+          "agent_answers_person_reviews": "settled by the seat, Gérico reviews", "defer": "can wait",
+          "person_answers": "waiting for Gérico"}
+
+
+def open_question_doc():
+    if os.environ.get("MIADI_OPEN_QUESTION_DOC"):
+        return Path(os.environ["MIADI_OPEN_QUESTION_DOC"])
+    if KIT.exists():
+        return KIT
+    cached = sorted((HOME / ".claude/plugins/cache/miadi-orchestration-kit/mia-episode-companion").glob("*/decisions/open-question.dmdf.json"))
+    return cached[-1] if cached else KIT
+
+
+def question_text(text):
+    """The lines of the turn that ask something, else its end."""
+    lines = [l.strip() for l in text.splitlines()[-40:] if "?" in l and len(l.strip()) > 12]
+    return "\n".join(lines[-4:]) if lines else text[-800:]
+
+
+def seat_records(seat):
+    primers = sorted(p for p in (HOME / ".miadi" / "primers").glob(f"{seat}-*.md"))
+    try:
+        return primers[-1].read_text()[:20000] if primers else "No record beyond the turn."
+    except Exception:
+        return "No record beyond the turn."
+
+
+def smcx_decide(doc, files, subject, by, answers_env, ledger_env):
+    STATE.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    paths = []
+    for name, value in files.items():
+        p = STATE / f"{name}-{stamp}.txt"
+        p.write_text(value)
+        paths.append((name, p))
+    smcx = shutil.which(os.environ.get("MIADI_SMCX", "smcx")) or str(HOME / ".npm-global" / "bin" / "smcx")
+    args = [smcx, "--doc", str(doc), "decide", *(f"{n}=@{p}" for n, p in paths), "--subject", subject, "--by", by, "--json"]
+    if os.environ.get(answers_env):
+        args += ["--answers", os.environ[answers_env]]
+    if os.environ.get(ledger_env):
+        args += ["--ledger", os.environ[ledger_env]]
+    env = dict(os.environ)
+    if "JEV_AI_API_KEY" not in env:
+        try:
+            m = re.search(r'^\s*(?:export\s+)?JEV_AI_API_KEY\s*=\s*["\']?([^"\'\s#]+)', (HOME / ".env").read_text(), re.M)
+            if m:
+                env["JEV_AI_API_KEY"] = m.group(1)
+        except Exception:
+            pass
+    r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=90)
+    for _, p in paths:
+        p.unlink(missing_ok=True)
+    line = (json.loads(r.stdout).get("line") or {})
+    return line.get("id"), (line.get("outcomes") or {})
+
+
+def add_card(card):
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "questions.jsonl", "a") as f:
+        f.write(json.dumps(card, ensure_ascii=False) + "\n")
+    render_desk()
+
+
+def answer_or_reach(text, seat, rid, hook, by):
+    q = question_text(text)
+    try:
+        qid, outs = smcx_decide(open_question_doc(), {"question": q, "records": seat_records(seat), "work": text[-MAX_TURN:]},
+                                f"question left by {seat}", by, "MIADI_OPEN_QUESTION_ANSWERS", "MIADI_OPEN_QUESTION_LEDGER")
+    except Exception as e:
+        log_error(f"open-question: {e}")
+        qid, outs = None, {}
+    who = outs.get("who_answers") or "person_answers"
+    card = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seat": seat, "question": q, "route_run": rid,
+            "open_question_run": qid, "who_answers": who, "status": STATUS.get(who, "waiting for Gérico")}
+    if who in SETTLED and not hook.get("stop_hook_active"):
+        add_card(card)
+        print(json.dumps({"decision": "block", "reason": (
+            f"route-a-turn {rid}, open-question {qid} = {who} (not from Gérico): this question is yours to settle. "
+            "Choose, say why in one sentence, apply it, and end the turn. It is listed on the decision desk "
+            f"({STATE / 'desk' / 'index.html'}) for Gérico's review, and he can reverse it.")}, ensure_ascii=False))
+        return 0
+    add_card(card)
+    if who == "defer":
+        print(json.dumps({"systemMessage": f"route-a-turn {rid}: the question can wait (open-question {qid}). It is on the decision desk."},
+                         ensure_ascii=False))
+        return 0
+    if os.environ.get("MIADI_ROUTE_ALERT", "1") != "0" and shutil.which("email-notify"):
+        subprocess.run(["email-notify", "--type", "alert", "--project", "decision-desk", "--agent", "route-a-turn",
+                        "--session", seat, "--summary", f"{seat} asks Gérico: {q[:400]}",
+                        "--instruction", f"Tell Gérico. The question is on the decision desk, {STATE / 'desk' / 'index.html'}."],
+                       capture_output=True, text=True, timeout=60)
+    print(json.dumps({"systemMessage": f"route-a-turn {rid}: this question is Gérico's (open-question {qid}). It is on the decision desk and Sugi is told."},
+                     ensure_ascii=False))
+    return 0
+
+
+def render_desk():
+    """One page, newest question first. Local until someone publishes it."""
+    import html
+    rows = []
+    p = STATE / "questions.jsonl"
+    if p.exists():
+        for line in p.read_text().splitlines():
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                pass
+    cards = []
+    for c in reversed(rows):
+        mine = c.get("status", "").startswith("settled")
+        links = "".join(f'<li><a href="{html.escape(l)}">{html.escape(Path(l).name or l)}</a></li>' for l in c.get("links", []))
+        audio = "".join(f'<audio controls preload="none" src="{html.escape(a)}"></audio>' for a in c.get("audio", []))
+        cards.append(
+            f'<article class="{"mine" if mine else "yours"}"><p class="status">{html.escape(c.get("status", ""))}</p>'
+            f'<h2>{html.escape(c.get("question", ""))}</h2>'
+            + (f'<p class="answer">{html.escape(c["answer"])}</p>' if c.get("answer") else "")
+            + audio + (f"<ul>{links}</ul>" if links else "")
+            + f'<p class="meta">{html.escape(c.get("seat", ""))} · {html.escape(c.get("at", ""))} · route {html.escape(str(c.get("route_run")))} · '
+            f'open-question {html.escape(str(c.get("open_question_run")))} → {html.escape(c.get("who_answers", ""))}</p></article>')
+    page = f"""<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>Décisions · Assemblée</title>
+<style>
+body{{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f4ef;color:#222}}
+main{{max-width:46rem;margin:0 auto;padding:1.5rem}}
+h1{{font-size:1.4rem}} h2{{font-size:1.05rem;margin:.3rem 0}}
+article{{background:#fff;border-left:6px solid #b8860b;padding:1rem;margin:1rem 0;border-radius:4px}}
+article.mine{{border-left-color:#5a7d5a}}
+.status{{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:#555;margin:0}}
+.answer{{background:#eef3ee;padding:.5rem}} .meta{{font-size:.75rem;color:#777}} audio{{width:100%;margin:.4rem 0}}
+</style></head><body><main>
+<h1>🎬 Décisions de l'Assemblée</h1>
+<p>Chaque question qu'un siège laisse à la fin de son tour. Vert : le siège l'a tranchée, tu peux la renverser. Or : elle t'attend.</p>
+{''.join(cards) or '<p>Aucune question.</p>'}
+<p class="meta">Écrit par route-a-turn, {time.strftime('%Y-%m-%d %H:%M')}.</p>
+</main></body></html>"""
+    (STATE / "desk").mkdir(parents=True, exist_ok=True)
+    (STATE / "desk" / "index.html").write_text(page)
+    return STATE / "desk" / "index.html"
+
+
+def card_cli(argv):
+    ap = argparse.ArgumentParser(prog="route-a-turn card")
+    ap.add_argument("--seat", required=True)
+    ap.add_argument("--question", required=True)
+    ap.add_argument("--status", required=True)
+    ap.add_argument("--answer")
+    ap.add_argument("--who-answers", default="")
+    ap.add_argument("--open-question-run")
+    ap.add_argument("--route-run")
+    ap.add_argument("--link", action="append", default=[])
+    ap.add_argument("--audio", action="append", default=[])
+    a = ap.parse_args(argv)
+    card = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seat": a.seat, "question": a.question, "status": a.status,
+            "who_answers": a.who_answers, "open_question_run": a.open_question_run, "route_run": a.route_run,
+            "links": a.link, "audio": a.audio}
+    if a.answer:
+        card["answer"] = a.answer
+    add_card(card)
+    print(STATE / "desk" / "index.html")
+    return 0
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "card":
+        return card_cli(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "desk":
+        print(render_desk())
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument("verb", choices=["hook", "run"])
     ap.add_argument("--turn")
@@ -366,6 +549,10 @@ def main():
         print(json.dumps({"systemMessage": f"route-a-turn {rid}: a new {team} session for {brief or 'the work handed on'} "
                           f"is proposed ({why}). One word to {seat} starts it."}, ensure_ascii=False))
         return 0
+
+    if act == "ask" and route == "ask_person":
+        record(entry)
+        return answer_or_reach(text, seat, rid, hook, by)
 
     if act in ("propose", "propose_relay", "hold", "ask"):
         record(entry)

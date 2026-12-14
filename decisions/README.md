@@ -33,7 +33,13 @@ shell redirection into `~/.agents/briefs/`).
 2. Otherwise the model runs (one Jev request, one line in `~/.miadi/decisions/route-a-turn.jsonl`), and:
    `back_to_seat` blocks the stop once and tells the seat to write one relay block per piece of work;
    `start` and `propose` print one line on Gérico's screen; `start` starts a session only in mode launch.
-3. Every act is a line in `~/.miadi/route-a-turn/acts.jsonl`. A failure of the hook never stops the seat:
+3. A question the turn leaves with Gérico (`ask`) goes to the open-question model of the Mia episode
+   companion. When the seat may settle it (a reversible detail of the work, or a record that answers it), the
+   stop is blocked once and the seat decides and says why: the director's cut. Otherwise it waits for Gérico
+   and Sugi is told (`email-notify --type alert`, off with `MIADI_ROUTE_ALERT=0`). Either way it becomes a card
+   on the decision desk, `~/.miadi/route-a-turn/desk/index.html` (`route-a-turn desk`, `route-a-turn card`).
+   Publishing that page on gmusicassembly.com is a gateway change, left to Gérico and William.
+4. Every act is a line in `~/.miadi/route-a-turn/acts.jsonl`. A failure of the hook never stops the seat:
    it ends with exit 0 and a line in `errors.log` there.
 
 Switches: `~/.miadi/route-a-turn.off` (nothing runs), `MIADI_ROUTE_TEAMS` (default `A6`),
@@ -57,5 +63,6 @@ depth below 2, the off switch.
 | `rat-20261214233138630` | 0.2.0 | DEMANDE-JAMAI-583.md alone, its path not given | write_brief_first (brief_named 0.52): the brief does not name itself. The hook now puts the path before a brief's text | none |
 | `rat-20261214233147994` | 0.2.0 | DEMANDE-JAMAI-583.md alone | new_a1 (music 0.97), propose: no standing rule. With `rule_a1 = 1` the same answers give start | start (the same words) |
 
-0.2.0 added `single_handoff` after the first run. Tests: `tests/test_route_a_turn.sh` (answers files and a
-stand-in launcher: nothing sent, nothing started).
+0.2.0 added `single_handoff` after the first run. Tests: `tests/test_route_a_turn.sh` (answers files, stand-in launcher
+and email-notify: nothing sent, nothing started). Q3 of the 583 film ran through open-question as
+`oq-20261214234529386`: agent_answers (undoable 0.96, building detail 0.88).

@@ -86,5 +86,30 @@ out=$(ASSEMBLY_TEAMS_FILE="$tmp/rule.json" MIADI_ROUTE_MODE=launch "$rat" run --
 out=$(ASSEMBLY_TEAMS_FILE="$tmp/rule.json" MIADI_ROUTE_MODE=launch MIADI_BRIEF_DEPTH=2 "$rat" run --turn "$tmp/turn.txt" --seat $seat --brief "$tmp/wait.md" --brief "$tmp/a4.md")
 [ "$(grep -c "^-ic asgo" "$tmp/launches")" -eq 1 ] && ok "depth 2: nothing more starts" || bad "started at depth 2"
 
+# A question left with Gérico: the open-question model says who settles it. Stand-in email-notify.
+oq=/workspace/repos/jgwill/miadi-orchestration-kit/claude/mia-episode-companion/decisions/open-question.dmdf.json
+if [ -r "$oq" ]; then
+  export MIADI_OPEN_QUESTION_DOC="$oq" MIADI_OPEN_QUESTION_LEDGER="$tmp/oq.jsonl"
+  printf '#!/bin/sh\necho "$@" >> %s/alerts\nexit 0\n' "$tmp" > "$tmp/bin/email-notify"; chmod +x "$tmp/bin/email-notify"
+  python3 - "$tmp" <<'PY'
+import json, sys
+t = sys.argv[1]
+n = lambda x: {"type": "noul", "noul": x}
+ask = {"answers": {"work_owed": n(0.1), "single_handoff": n(0.5), "person_choice": n(0.9), "lane_holds": n(0.1),
+       "waits_on_answer": n(0.1), "brief_named": n(0.1), "reaches_outside": n(0.1),
+       "kind": {"type": "choice", "choice": "other", "confidence": 0.9, "probabilities": {"music": 0.05, "memory_and_decisions": 0.03, "archive_search": 0.02, "other": 0.9}}}}
+json.dump(ask, open(f"{t}/ask.json", "w"))
+json.dump({"answers": {"record_answers": n(0.1), "blocks_now": n(0.5), "owner_kind": n(0.2), "undoable": n(0.96), "builder_detail": n(0.88), "evidence": n(0.4)}}, open(f"{t}/oq-agent.json", "w"))
+json.dump({"answers": {"record_answers": n(0.1), "blocks_now": n(0.8), "owner_kind": n(0.9), "undoable": n(0.3), "builder_detail": n(0.1), "evidence": n(0.4)}}, open(f"{t}/oq-person.json", "w"))
+PY
+  out=$(hook false | MIADI_ROUTE_ANSWERS="$tmp/ask.json" MIADI_OPEN_QUESTION_ANSWERS="$tmp/oq-agent.json" "$rat" hook)
+  echo "$out" | grep -q '"decision": "block".*yours to settle' && ok "a question the seat may settle: it decides (director's cut)" || bad "settle: $out"
+  out=$(hook false | MIADI_ROUTE_ANSWERS="$tmp/ask.json" MIADI_OPEN_QUESTION_ANSWERS="$tmp/oq-person.json" "$rat" hook)
+  echo "$out" | grep -q "is Gérico's" && grep -q -- "--type alert" "$tmp/alerts" && ok "a question for Gérico: desk card and an alert to Sugi" || bad "person: $out"
+  [ "$(grep -o "<article" "$MIADI_ROUTE_STATE/desk/index.html" | wc -l)" -eq 2 ] && ok "the desk lists both questions" || bad "desk"
+else
+  echo "skip question path: no open-question model at $oq"
+fi
+
 [ -s "$MIADI_ROUTE_STATE/errors.log" ] && { bad "errors logged"; cat "$MIADI_ROUTE_STATE/errors.log"; }
 exit $fail
