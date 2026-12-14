@@ -74,6 +74,21 @@
     "^A5-",
     "^archive-"
    ]
+  },
+  {
+   "agent_lead": "Populus",
+   "agent": "populus",
+   "folders": [
+    "~/studio-berceuse"
+   ],
+   "human_lead": "your-name",
+   "id": "A6",
+   "level": "your films",
+   "name": "Film",
+   "name_patterns": [
+    "^A6-",
+    "^film-"
+   ]
   }
  ]
 }

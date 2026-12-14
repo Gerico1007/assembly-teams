@@ -1,7 +1,7 @@
 # assembly-teams
 
 The home of `asgo`, `asgox`/`asco` and `asgoh`/`ashe`, the launchers of the
-G.Music Assembly's five teams (A1 to A5). One family: no suffix is Claude,
+G.Music Assembly's six teams (A1 to A6). One family: no suffix is Claude,
 X is Codex, H is Hermes, as in the session titles (`A4-`, `A4X-`, `A4H-`).
 
 - `asgo <team> <session> ["first message"]` opens a tmux session with a Claude
@@ -74,7 +74,7 @@ tests/                 tests that send nothing
 systemd/               asgo-watch.service and asgo-watch.timer (every minute)
 bin/asgo-teams         the one reader of the team table: ids, agent, folder, Codex sandbox, help, render
 bin/asgo-agents        renders the team agents from agents/ with the local config, and checks them
-agents/                the five team agents (Claude Code agent files), personal values as placeholders
+agents/                the six team agents (Claude Code agent files), personal values as placeholders
 teams/teams.example.json  the team table example: mct's fields plus each team's agent
 teams/README.example.md   each team's words, as an example: mct list shows them, asgo --help prints them
 config.example         the local config template

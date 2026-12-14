@@ -30,3 +30,7 @@ prints the name in each heading and the whole Desired outcome line.
 ## A5 · Archive analysis
 
 - **Desired outcome:** Finding things in the computer.
+
+## A6 · Film
+
+- **Desired outcome:** Your films. A change asked in words becomes a new Kdenlive project, checked and opened on your screen. You keep it or drop it. The music under the picture comes from JamAI (A1).
