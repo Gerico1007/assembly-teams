@@ -38,6 +38,10 @@ never in the repo. `bin/asgo-teams home <team>` in assembly-teams reads it.
 - `asgo-notify` wrote one line in `~/.miadi/session-registry.jsonl` with
   `tool: hermes` and that source, and told the configured recipient (Sugi).
 
+## Reverse-engineer the boundary, not the install
+
+Assembly Teams owns the A-team catalog, persona, wrappers and launcher receipts. `jgwill/Miadi:packages/chronicle-tui` owns the generic `mct` mechanism. The orchestration kit has a distinct T-team catalog and ceremony contracts; its catalog is not a drop-in replacement. For a harmless proof, pass the repo's `teams/teams.example.json` as `MIADI_TEAMS_FILE` to the pinned `node_modules/.bin/mct` and run an A-team `new` with `--dry-run --json --no-name -d`. Verify `@miadi-team` is set before start, the planned Hermes command has no Claude `-n`, and no session was created. Compare with the installed PATH version separately. When mapping the seat lifecycle to a ceremony, pin the actual specification branch, not a fork's default branch. Keep source seat/facilitator events separate from any trace projection; a repeated display name is not a global seat identity.
+
 ## What you do alone, and what you hold
 
 - Work inside the team's folder. Read before you change, and verify before
