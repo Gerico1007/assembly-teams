@@ -1,14 +1,14 @@
 # Assembly launchers: one family, three runners
 
-**Recommendation:** keep `asgo` for Claude and add `asgox` for Codex and
-`asgoh` for Hermes as discoverable aliases for `asco` and `ashe`. Keep the
-old names working; do not silently change what `asgo` starts. Start with a
-person choosing the runner. Consider an optional, explainable suggestion later.
+**Recommendation:** keep `asgo` for Claude, `asgox` for Codex and `asgoh` for
+Hermes. Do not silently change what `asgo` starts. Start with a person
+choosing the runner. Consider an optional, explainable suggestion later.
 
-**Status, 2026-12-10:** Gérico accepted the names the same morning. `asgox`
-and `asgoh` are aliases delegating to `asco` and `ashe`, help shows the
-family, and tests cover the equivalence. Draft commands still prepare
-`asgo`/`asco` lines; runner choice stays explicit.
+**Status, 2026-12-18 (D10):** Gérico accepted the names on 2026-12-10, first as
+aliases of `asco` and `ashe`, then on 2026-12-18 as the names everywhere. `asgox`
+and `asgoh` hold the code. `asco` and `ashe` still work: each calls the new
+command and says its name in one line. `asxdraft` prepares an `asgox` line;
+runner choice stays explicit.
 
 ## What changes when I launch A4?
 
@@ -19,8 +19,8 @@ therefore run in three different engines, with different tools and permissions.
 | Command | Engine and title | Where you find it | Registry, permissions and tools |
 | --- | --- | --- | --- |
 | `asgo A4 note` | Claude; `A4-note` | tmux and Claude app Remote Control | `asgo-notify` records the Claude session ID; Claude uses its agent and its own permissions and tools. |
-| `asco A4 note` | Codex; `A4X-note` | ChatGPT app and a tmux session that resumes the same thread | Records the Codex thread ID; the personal team table can set its Codex sandbox, otherwise Codex defaults apply. Codex tools are its own; the Claude agent's tool list does not transfer. |
-| `ashe A4 note` | Hermes; `A4H-note` | tmux and Hermes sessions, found by its source tag | Records the Hermes source; its default profile, available skills and toolsets apply, with optional per-launch model and toolsets. It does not inherit the Codex sandbox or Claude agent settings. |
+| `asgox A4 note` | Codex; `A4X-note` | ChatGPT app and a tmux session that resumes the same thread | Records the Codex thread ID; the personal team table can set its Codex sandbox, otherwise Codex defaults apply. Codex tools are its own; the Claude agent's tool list does not transfer. |
+| `asgoh A4 note` | Hermes; `A4H-note` | tmux and Hermes sessions, found by its source tag | Records the Hermes source; its default profile, available skills and toolsets apply, with optional per-launch model and toolsets. It does not inherit the Codex sandbox or Claude agent settings. |
 
 The notifier runs in the background and may fail without stopping a launch;
 registration and mail are therefore best effort. `asgo-watch` is a safety
@@ -29,35 +29,33 @@ it preserves Hermes markers and seeds existing entries without mail. It is
 not a promise that every launch has been registered. Hermes uses the team's
 persona as an ephemeral system prompt and preloads `assembly-hermes-seat`;
 Claude installs the agent, and Codex receives its body as instructions. If
-the Codex persona is unavailable, `asco` warns and can start without it;
+the Codex persona is unavailable, `asgox` warns and can start without it;
 Hermes refuses a missing persona. Equal identity does not mean equal tools,
 sandbox, remote access, or authority. Hermes is not necessarily a model or
 subscription pool of its own: its configured provider determines those.
 
 ## Names and the place for the decision
 
-The proposed names form a memorable family: no suffix is the familiar Claude
+The names form a memorable family: no suffix is the familiar Claude
 default, X matches Codex titles, H matches Hermes titles. They add only one
 character to `asgo`, though X does not spell Codex and H can be overlooked.
 Show all three with their engine in every launcher's help, with examples and
-the title markers. `asco` and `ashe` are already short and familiar, so there
-is no reason to break scripts, saved shell history or habits by removing them.
+the title markers. `asco` and `ashe`, the first names, sit in scripts and saved
+shell history, so there is no reason to break them by removing them.
 
 `asgo --codex` offers one entry point and explicit words, but adds typing and
 requires careful option parsing alongside existing arguments. `asgo x A4 ...`
 is short but changes the argument grammar and can be mistaken for a team.
-Neither is needed to gain a common family. The alias family is three command
-spellings, not a single parser; that is an intentional simplicity. Existing
-interfaces differ: Claude and Codex accept a first message; Hermes currently
-does not, and supports its own model/toolset options. Aliases must preserve
-those differences rather than imply full interchangeability.
+Neither is needed to gain a common family. The family is three commands, not a
+single parser; that is an intentional simplicity. Their interfaces differ:
+Claude and Codex accept a first message; Hermes currently does not, and
+supports its own model/toolset options. The common family must not imply full
+interchangeability.
 
-The aliases delegate to the existing functions, both names are documented,
-and tests cover equivalent arguments and titles. Keep `asco`/`ashe`
-indefinitely unless a separate decision changes that. Make `asxdraft`
-prepare `asgox` only after checking existing draft and tide workflows;
-`asdraft` remains Claude. A Hermes draft is a separate future choice, not
-implied by a rename.
+Tests cover the old names: same arguments, titles, output and exit code, plus
+the reminder. Keep `asco` and `ashe` indefinitely unless a separate decision
+changes that. `asdraft` remains Claude. A Hermes draft is a separate future
+choice, not implied by a rename.
 
 Assembly-specific names, help, aliases and routing belong in this repository;
 `mct` remains the upstream tmux/team mechanism and needs coordination with
@@ -113,7 +111,7 @@ another pool. An override cannot make an unavailable service available.
 ## Phases
 
 1. **Now:** keep explicit choices, document differences, and use the
-   compatible names (`asgo`/`asgox`/`asgoh`, old names kept). The manifest
+   family names (`asgo`/`asgox`/`asgoh`, old names kept). The manifest
    remains explicit; no quota claims.
 2. **Next, if wanted:** show a dry-run plan and optional manual usage notes;
    recommend without launching, with a one-line reason and override.

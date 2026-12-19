@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ASHE is a Hermes-native Assembly seat: no Claude flags or profile mutation.
+# asgoh is a Hermes-native Assembly seat: no Claude flags or profile mutation.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
@@ -19,43 +19,44 @@ bad() { echo "FAIL $1"; fail=1; }
 settle() { python3 -c 'import time; time.sleep(0.4)'; }
 has_arg() { grep -Fqx -- "$1" "$calls"; }
 
-# ASHE establishes the runner contract: A2H title, Hermes launch, source
+# asgoh establishes the runner contract: A2H title, Hermes launch, source
 # correlation, ephemeral persona, and the non-Claude --no-name MCT boundary.
-ashe A2 forest-check >/dev/null 2>&1
+asgoh A2 forest-check >/dev/null 2>&1
 rc=$?
-[ "$rc" = 0 ] && ok "ashe starts a known team" || bad "ashe returned $rc"
-has_arg new && has_arg A2 && has_arg A2H-forest-check && ok "ashe gives MCT the A2H title" || bad "ashe title"
-has_arg --cwd && has_arg "$("$here/bin/asgo-teams" home A2)" && ok "ashe uses the team workdir" || bad "ashe workdir"
-has_arg --launch && has_arg "tmux set-option -t =A2H-forest-check: @asgo-tool hermes; tmux set-option -t =A2H-forest-check: @asgo-hermes-source asgo-hermes:A2H-forest-check; exec hermes --skills assembly-hermes-seat --pass-session-id chat --source asgo-hermes:A2H-forest-check" && ok "ashe launches a marked Hermes seat with a unique source" || bad "ashe Hermes launch"
-has_arg --no-name && has_arg -d && ok "ashe suppresses Claude's MCT name flag" || bad "ashe missing --no-name"
+[ "$rc" = 0 ] && ok "asgoh starts a known team" || bad "asgoh returned $rc"
+has_arg new && has_arg A2 && has_arg A2H-forest-check && ok "asgoh gives MCT the A2H title" || bad "asgoh title"
+has_arg --cwd && has_arg "$("$here/bin/asgo-teams" home A2)" && ok "asgoh uses the team workdir" || bad "asgoh workdir"
+has_arg --launch && has_arg "tmux set-option -t =A2H-forest-check: @asgo-tool hermes; tmux set-option -t =A2H-forest-check: @asgo-hermes-source asgo-hermes:A2H-forest-check; exec hermes --skills assembly-hermes-seat --pass-session-id chat --source asgo-hermes:A2H-forest-check" && ok "asgoh launches a marked Hermes seat with a unique source" || bad "asgoh Hermes launch"
+has_arg --no-name && has_arg -d && ok "asgoh suppresses Claude's MCT name flag" || bad "asgoh missing --no-name"
 if has_arg --dry-run; then
-  bad "ashe made a normal launch dry"
+  bad "asgoh made a normal launch dry"
 else
-  ok "ashe leaves a normal launch live"
+  ok "asgoh leaves a normal launch live"
 fi
-grep -Fq -- 'HERMES_EPHEMERAL_SYSTEM_PROMPT=' "$calls" && ok "ashe passes the team persona ephemerally" || bad "ashe persona"
+grep -Fq -- 'HERMES_EPHEMERAL_SYSTEM_PROMPT=' "$calls" && ok "asgoh passes the team persona ephemerally" || bad "asgoh persona"
 if grep -Eq -- '(^| )(--remote|--session-id|--agent|claude)( |$)' "$calls"; then
-  bad "ashe leaked a Claude-only flag"
+  bad "asgoh leaked a Claude-only flag"
 else
-  ok "ashe has no Claude-only flags"
+  ok "asgoh has no Claude-only flags"
 fi
 settle
 grep -Fq -- '--tool hermes' "$bells" && grep -Fq -- '--hermes-session-source asgo-hermes:A2H-forest-check' "$bells" \
-  && ok "ashe records truthful Hermes metadata" || bad "ashe Hermes notification"
+  && ok "asgoh records truthful Hermes metadata" || bad "asgoh Hermes notification"
 
   # A manifest can reduce the native Hermes surface for this one seat.
   : > "$calls"
-  ashe A2 manifest-surface --toolsets terminal,file --dry-run >/dev/null 2>&1
+  asgoh A2 manifest-surface --toolsets terminal,file --dry-run >/dev/null 2>&1
   has_arg --dry-run && has_arg "tmux set-option -t =A2H-manifest-surface: @asgo-tool hermes; tmux set-option -t =A2H-manifest-surface: @asgo-hermes-source asgo-hermes:A2H-manifest-surface; exec hermes --skills assembly-hermes-seat --pass-session-id chat --toolsets terminal,file --source asgo-hermes:A2H-manifest-surface" \
-    && ok "ashe applies a manifest toolset only to its launch" || bad "ashe manifest toolsets"
+    && ok "asgoh applies a manifest toolset only to its launch" || bad "asgoh manifest toolsets"
 
-# The one-family alias: asgoh is ashe, same H title, same launch.
+# The old name still opens the same seat, and says the new one on stderr.
 : > "$calls"
-asgoh A2 alias-h --dry-run >/dev/null 2>&1
-has_arg A2H-alias-h && has_arg --dry-run && ok "asgoh opens the Hermes seat ashe would" || bad "asgoh alias"
-asgoh --help 2>/dev/null | grep -q "asgoh" && ok "asgoh help names the family" || bad "asgoh help"
+out=$(ashe A2 old-name --dry-run 2>"$tmp/err"); rc=$?
+[ $rc = 0 ] && [ -z "$out" ] && has_arg A2H-old-name && has_arg --dry-run && ok "ashe still opens the seat asgoh would" || bad "ashe, the old name"
+[ "$(cat "$tmp/err")" = "ashe s'appelle maintenant asgoh : je le lance." ] && ok "ashe reminds the new name in one line" || { bad "ashe reminder"; cat "$tmp/err"; }
+asgoh --help 2>&1 | grep -q "asgoh" && ! asgoh --help 2>&1 | grep -qw "ashe" && ok "asgoh help names the family, without the old name" || bad "asgoh help"
 
-  # The original launcher path remains untouched by calling ASHE.
+  # The original launcher path remains untouched by calling asgoh.
 : > "$calls"
 asgo A2 claude-still >/dev/null 2>&1
 has_arg --remote && grep -Fqx -- 'claude --agent salix' "$calls" && ok "asgo remains the Claude path" || bad "asgo regression"

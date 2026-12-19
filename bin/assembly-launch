@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""assembly-launch: start the seat a manifest describes, through asgo, asco or ashe.
+"""assembly-launch: start the seat a manifest describes, through asgo, asgox or asgoh.
 
 Usage:
   assembly-launch --plan <manifest.json>   print what would be run, start nothing
@@ -8,9 +8,9 @@ Usage:
 The launch is the team launcher's own, so a manifest seat is the same seat a
 person opens by hand:
 
-  runner hermes  ->  ashe <team> <session> [--model M] [--toolsets a,b]
+  runner hermes  ->  asgoh <team> <session> [--model M] [--toolsets a,b]
   runner claude  ->  asgo <team> <session> [--model M]
-  runner codex   ->  asco <team> <session>
+  runner codex   ->  asgox <team> <session>
 
 The launchers open the team's folder, so a manifest whose workdir is another
 folder is refused. Codex takes its model from ~/.codex/config.toml, so a codex
@@ -51,7 +51,7 @@ def plan(path):
     model = [] if m["model"] == "default" else ["--model", m["model"]]
     if m["runner"] == "hermes":
         toolsets = m["hermes"]["toolsets"]
-        command = ["ashe", m["team"], m["session"]] + model + (
+        command = ["asgoh", m["team"], m["session"]] + model + (
             ["--toolsets", ",".join(toolsets)] if toolsets else [])
     elif m["runner"] == "claude":
         command = ["asgo", m["team"], m["session"]] + model
@@ -60,7 +60,7 @@ def plan(path):
             print("assembly-launch: a codex seat takes its model from ~/.codex/config.toml;"
                   " set model to default", file=sys.stderr)
             sys.exit(1)
-        command = ["asco", m["team"], m["session"]]
+        command = ["asgox", m["team"], m["session"]]
     out = {"runner": m["runner"], "team": m["team"], "session": m["session"],
            "command": command}
     if m["runner"] != "hermes" and m["hermes"]["mcp_tools"]:

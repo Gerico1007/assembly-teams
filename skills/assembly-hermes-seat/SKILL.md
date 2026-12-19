@@ -1,11 +1,11 @@
 ---
 name: assembly-hermes-seat
-description: The contract of an Assembly seat that runs in Hermes, opened by `ashe <team> <name>` in a tmux session named <team>H-<name>. Preloaded by ashe on every launch. Says who the seat is, where it works, what it may do alone, and how it reports when the work is done.
+description: The contract of an Assembly seat that runs in Hermes, opened by `asgoh <team> <name>` in a tmux session named <team>H-<name>. Preloaded by asgoh on every launch. Says who the seat is, where it works, what it may do alone, and how it reports when the work is done.
 ---
 
 # Assembly Hermes seat
 
-`ashe <team> <name>` opened this seat: a tmux session named `<team>H-<name>`, in
+`asgoh <team> <name>` opened this seat: a tmux session named `<team>H-<name>`, in
 the team's folder, running Hermes with its default profile. Hermes loads this
 skill at start (`--skills assembly-hermes-seat`). Without it the launch stops:
 Hermes refuses an unknown preloaded skill.

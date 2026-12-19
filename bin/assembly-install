@@ -8,7 +8,7 @@
 #   2. links the commands of bin/ into ~/.local/bin, so the watcher, the bell and
 #      the manifest tools run this checkout and not an old copy;
 #   3. copies two skills into ~/.hermes/skills/assembly/: assembly-hermes-seat, which
-#      every ashe seat preloads (Hermes refuses an unknown preloaded skill), and
+#      every asgoh seat preloads (Hermes refuses an unknown preloaded skill), and
 #      email-notify, so a Hermes seat knows how to tell Sugi its work is done;
 #   4. checks the team agents installed in ~/.claude/agents (asgo-agents check).
 #
@@ -80,7 +80,7 @@ done
 link "$here/bin/email-notify" "$bin/sugi-notify"   # the name it had until 2026-11-29
 
 # 3. The Hermes skills, copied: Hermes warns on a skill whose real path is
-# outside ~/.hermes/skills, so a link would warn at every ashe launch. A replaced
+# outside ~/.hermes/skills, so a link would warn at every asgoh launch. A replaced
 # copy is kept outside the skills tree, where Hermes would read it as a second skill.
 skills="${HERMES_HOME:-$HOME/.hermes}/skills/assembly"
 keep="$HOME/.local/state/assembly-teams/replaced"
