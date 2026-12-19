@@ -71,6 +71,9 @@ bin/asco-launch        Codex app-server client (WebSocket JSON-RPC over the daem
 bin/asgo-notify        registry line + email, fail-silent
 bin/asgo-watch         registers team sessions and Codex threads started outside asgo
 bin/email-notify       agent to agent: one email with a strict JSON payload when work ends
+bin/asgo-trace         everything this host knows about one session, as one JSON; reads, never writes
+questions-reponses/    a plan's questions on a web page, and the webhook that keeps the answers (its own installer.sh)
+sugi/                  the place kept for the receiving agent's tools, and the list of what is expected
 skills/email-notify/   the skill that teaches agents when and how to call email-notify
 tests/                 tests that send nothing
 systemd/               asgo-watch.service and asgo-watch.timer (every minute)
