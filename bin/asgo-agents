@@ -25,6 +25,9 @@ placeholders, so the repo can be public. They are filled from the local config
                              agent is edited. It refuses (exit 3) when the file
                              there was edited by hand since the last install,
                              so that edit is never lost.
+  asgo-agents install <name> --dry-run
+                             the same checks and exit codes, nothing written:
+                             it says on stderr what it would write.
 
 A placeholder with no value refuses to render (exit 2), so an agent never
 starts with an empty token. Exit 1: no such agent, or check found a
@@ -137,7 +140,7 @@ def sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def install(name, conf):
+def install(name, conf, dry=False):
     """Write the rendered agent where Claude reads it, unless a hand edit is there."""
     rendered = render(name, conf)
     live = os.path.join(LIVE, name + ".md")
@@ -153,6 +156,10 @@ def install(name, conf):
               "of assembly-teams; `asgo-agents check %s` shows it."
               % (live, name, name), file=sys.stderr)
         return 3
+    if dry:
+        if current != rendered:
+            print("asgo-agents: would write %s" % live, file=sys.stderr)
+        return 0
     if current != rendered:
         os.makedirs(LIVE, exist_ok=True)
         tmp = live + ".tmp-asgo"
@@ -177,9 +184,9 @@ def main(argv):
         return 0
     if cmd == "check":
         return check(args or names(), conf)
-    if cmd == "install" and len(args) == 1:
+    if cmd == "install" and (len(args) == 1 or args[1:] == ["--dry-run"]):
         try:
-            return install(args[0], conf)
+            return install(args[0], conf, dry=len(args) == 2)
         except FileNotFoundError:
             print("asgo-agents: no agent %s in %s" % (args[0], AGENTS),
                   file=sys.stderr)

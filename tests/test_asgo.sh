@@ -35,6 +35,19 @@ done
 asgo A2 s-dry --dry-run >/dev/null 2>&1; settle
 grep -q -- '--dry-run' "$calls" && [ ! -s "$bells" ] && ok "asgo --dry-run: plan asked, no bell" || bad "asgo --dry-run rang the bell"
 
+# --dry-run leaves the installed agent as it is: missing, or from an older template
+live="$HOME/.claude/agents/salix.md" mark="$HOME/.local/state/assembly-teams/agents/salix.sha256"
+cp "$live" "$tmp/live"; cp "$mark" "$tmp/mark"; rm "$live" "$mark"
+asgo A2 s-dry --dry-run >/dev/null 2>"$tmp/err"; rc=$?
+[ $rc = 0 ] && [ ! -e "$live" ] && [ ! -e "$mark" ] && grep -q "would write $live" "$tmp/err" \
+  && ok "asgo --dry-run: no agent written, and says it would be" || bad "asgo --dry-run wrote the agent (exit $rc)"
+echo older > "$live"; printf older'\n' | sha256sum | cut -d' ' -f1 > "$mark"; cp "$mark" "$tmp/oldmark"
+asgo A2 s-dry --dry-run >/dev/null 2>&1
+[ "$(cat "$live")" = older ] && cmp -s "$mark" "$tmp/oldmark" && ok "asgo --dry-run: an older agent stays" || bad "asgo --dry-run replaced the agent"
+echo "hand edit" >> "$live"; asgo A2 s-dry --dry-run >/dev/null 2>&1
+[ $? = 3 ] && ok "asgo --dry-run: a hand edit stops the plan too (exit 3)" || bad "asgo --dry-run ignored a hand edit"
+cp "$tmp/live" "$live"; cp "$tmp/mark" "$mark"
+
 asgo NOPE x >/dev/null 2>&1; [ $? = 2 ] && ok "asgo unknown team: exit 2" || bad "asgo unknown team"
 
 # the old name: asco still opens the same thread, and says asgox on stderr

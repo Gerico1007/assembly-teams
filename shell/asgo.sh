@@ -86,6 +86,7 @@ _assembly_draft() {
 asgo() {
   local agent dir session rc word sid dry=0
   local teams="$ASSEMBLY_TEAMS_HOME/bin/asgo-teams"
+  local -a plan=()
   case "${1:-}" in
     -h|--help|"")
       # Aide réécrite le 2026-11-28. Le bloc LES ÉQUIPES et la liste des
@@ -158,14 +159,15 @@ ASGO_AIDE
     session="$1-$session"
     set -- "$1" "$session" "${@:3}"
   fi
+  # --dry-run starts nothing, so nothing is written, registered or mailed
+  # (F3, 2026-11-29; the agent file too since 2026-12-19).
+  for word in "$@"; do [ "$word" = --dry-run ] && { dry=1; plan=(--dry-run); }; done
   # The team's agent comes from agents/<agent>.md in this repo, the one place it
   # is edited: asgo writes it to ~/.claude/agents/ where claude --agent reads it.
   # A hand edit there stops the launch instead of being overwritten.
   if [ -f "$ASSEMBLY_TEAMS_HOME/agents/$agent.md" ]; then
-    "$ASSEMBLY_TEAMS_HOME/bin/asgo-agents" install "$agent" || return $?
+    "$ASSEMBLY_TEAMS_HOME/bin/asgo-agents" install "$agent" "${plan[@]}" || return $?
   fi
-  # --dry-run starts nothing, so nothing is registered or mailed (F3, 2026-11-29).
-  for word in "$@"; do [ "$word" = --dry-run ] && dry=1; done
   # The Claude session id, chosen now so the registry holds it (M8): the
   # draft's when asdraft prepared this line, else a new one. mct passes it on
   # as claude --session-id.
