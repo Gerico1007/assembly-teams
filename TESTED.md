@@ -93,3 +93,7 @@ By 🌳 Salix (session `A2-asgo-corriger-publier-261219`) on eury, from `c5051e2
 - The three were exited and their tmux sessions closed. The six files in `~/.claude/agents/` kept their checksums.
 - Suites: 10 files, 206 checks, none failing.
 - Known, not corrected: `asgox` has no `--dry-run`. It takes the word as the first message and opens a real thread.
+
+## 2026-12-19, the package is named @gmusicassembly/asgo
+
+npm refused the name `asgo` at publication (403, too similar to `asap`, `astro`, `args` and others), so the package carries the Assembly's scope, chosen by Gerico1007. Only the name, the README's install line and this entry changed since the real sessions above: the commands stay `asgo`, `asgox`, `asgoh` and `assembly-install`.

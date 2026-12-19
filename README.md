@@ -40,7 +40,7 @@ The help printed by `asgo`, `asgox` and `asgoh` is in French.
 ## Install from npm
 
 ```bash
-npm install -g asgo
+npm install -g @gmusicassembly/asgo
 assembly-install      # seeds ~/.config/assembly/, links the tools, says where the config template is
 ```
 
