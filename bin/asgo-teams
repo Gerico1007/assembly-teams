@@ -115,8 +115,9 @@ def main(argv):
     except (OSError, ValueError, KeyError) as exc:
         print("asgo-teams: cannot read %s: %s" % (TABLE, exc), file=sys.stderr)
         if isinstance(exc, FileNotFoundError):
-            print("asgo-teams: run bin/assembly-install to seed it from "
-                  "teams/teams.example.json", file=sys.stderr)
+            print("asgo-teams: run assembly-install to seed it from the example. "
+                  "Not on your PATH? Run %s"
+                  % os.path.join(HERE, "assembly-install"), file=sys.stderr)
         return 2
     if cmd == "ids":
         print("\n".join(t["id"] for t in teams))

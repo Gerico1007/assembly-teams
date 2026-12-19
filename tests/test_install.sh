@@ -68,4 +68,18 @@ ln -s "$here/teams/README.example.md" "$HOME/.config/assembly/README.md"
 [ -f "$HOME/.config/assembly/README.md" ] && [ ! -L "$HOME/.config/assembly/README.md" ] \
   && grep -q '^## A2 · ' "$HOME/.config/assembly/README.md" \
   && ok "linked words become a personal copy" || bad "linked words"
+# The npm package offers it as a command (F2): a link to a JavaScript entry, as npm
+# makes one, in a home that never had ASGO. asgo names it, and it names the config.
+export HOME="$tmp/new"; export HERMES_HOME="$HOME/.hermes"; unset ASSEMBLY_TEAMS_CONFIG
+mkdir -p "$HOME" "$tmp/npm-bin"
+entry=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["bin"]["assembly-install"])' "$here/package.json")
+ln -s "$here/$entry" "$tmp/npm-bin/assembly-install"
+"$here/bin/asgo-teams" ids 2>&1 | grep -q "run assembly-install .*$here/bin/assembly-install" \
+  && ok "with no table, the message names the command and its path" || bad "message without the command"
+"$tmp/npm-bin/assembly-install" > "$tmp/new.out" 2>&1; rc=$?
+[ $rc = 0 ] && [ "$("$here/bin/asgo-teams" home A2)" = "$HOME/assembly/forest" ] \
+  && ok "the package's assembly-install seeds a new home" || { bad "package command (exit $rc)"; cat "$tmp/new.out"; }
+grep -q "cp $here/config.example $HOME/.config/assembly/config" "$tmp/new.out" && [ ! -e "$HOME/.config/assembly/config" ] \
+  && ok "a missing config: says where the template is, writes none" || { bad "config hint"; cat "$tmp/new.out"; }
+"$tmp/npm-bin/assembly-install" --nope >/dev/null 2>&1; [ $? = 2 ] && ok "the command keeps the exit code" || bad "exit code lost"
 exit "$fail"

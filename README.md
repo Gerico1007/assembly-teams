@@ -37,6 +37,15 @@ new one in one line.
 
 The help printed by `asgo`, `asgox` and `asgoh` is in French.
 
+## Install from npm
+
+```bash
+npm install -g asgo
+assembly-install      # seeds ~/.config/assembly/, links the tools, says where the config template is
+```
+
+Then fill in the config and the team table (see Configuration).
+
 ## Built beside mct, with William's work
 
 `asgo` stands on **mct**, William's team launcher for the Miadi factory. mct
