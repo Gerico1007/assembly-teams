@@ -192,8 +192,8 @@ is appended to `~/.miadi/email-notify.jsonl`. The agent defaults to
 
 `asgo-watch` sends the kept ones again every minute, like the birth mails
 `asgo-notify` keeps. `email-notify --flush-outbox` does it by hand. One lock
-(`~/.miadi/email-outbox.lock`) lets one resend run at a time, and the same notice is
-never kept twice.
+(`~/.miadi/email-outbox.lock`) lets one resend run at a time, the same notice is
+never kept twice, and each goes to the recipient of the config it was written with.
 
 `session` is the address of the thread at the receiver, so the command finds it
 itself: the registry's name for `$CODEX_THREAD_ID` in a Codex thread, else the

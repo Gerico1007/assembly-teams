@@ -78,6 +78,10 @@ def load_config(path=CONFIG):
     return conf
 
 
+def recipient(conf):
+    return conf.get("ASSEMBLY_NOTIFY_TO", "").strip()
+
+
 def log(msg):
     try:
         os.makedirs(MIADI, exist_ok=True)
@@ -299,28 +303,35 @@ def outbox_drop(line):
 
 
 def waits_in_outbox(payload):
-    """True when the same notice, whatever its hour, is already kept."""
+    """True when the same notice for the same recipient, whatever its hour, is
+    already kept."""
     for line in outbox_lines():
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if all(row.get(key) == payload[key] for key in KEYS if key != "at"):
+        if row.get("config") in (None, os.path.abspath(CONFIG)) and all(
+                row.get(key) == payload[key] for key in KEYS if key != "at"):
             return True
     return False
 
 
-def flush_outbox(to_addr):
-    """Send each kept payload again, once. Returns (sent, kept)."""
+def flush_outbox():
+    """Send each kept payload again, once, to the recipient of the config it
+    was written with. Returns (sent, kept)."""
     sent = 0
     with outbox_lock() as mine:
-        if mine and transport_ready(to_addr) is None:
+        if mine:
             for line in outbox_lines():
                 try:
-                    payload = json.loads(line)
+                    row = json.loads(line)
+                    payload = {key: row[key] for key in KEYS}
+                    to_addr = recipient(load_config(row.get("config", CONFIG)))
                     msg = message_of(payload, to_addr)
                 except Exception as exc:
                     log("outbox line unreadable, kept: %s" % exc)
+                    continue
+                if transport_ready(to_addr):
                     continue
                 try:
                     send(msg)
@@ -786,7 +797,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     conf = load_config()
-    to_addr = conf.get("ASSEMBLY_NOTIFY_TO", "").strip()
+    to_addr = recipient(conf)
     host = conf.get("ASSEMBLY_HOST_LABEL", "").strip() or socket.gethostname()
 
     try:
@@ -820,7 +831,7 @@ def main(argv=None):
         return 1
 
     if args.flush_outbox:
-        sent, kept = flush_outbox(to_addr)
+        sent, kept = flush_outbox()
         print("email-notify: outbox %d sent, %d kept" % (sent, kept))
         return 0 if kept == 0 else 1
 
@@ -857,7 +868,8 @@ def main(argv=None):
         except Exception as exc:
             problem = str(exc)
     if problem is not None:
-        append_jsonl(OUTBOX, payload)
+        # Which config, not which address: the resend goes to the same recipient.
+        append_jsonl(OUTBOX, dict(payload, config=os.path.abspath(CONFIG)))
         log("NOT SENT %s: %s (kept in outbox)" % (subject_of(payload), problem))
         print("email-notify: not sent (%s); kept in %s. asgo-watch tries again "
               "every minute (by hand: --flush-outbox), do not repeat it"

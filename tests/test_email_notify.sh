@@ -271,7 +271,7 @@ cat >"$tmp/fake-bin/msmtp" <<'EOF'
 #!/usr/bin/env bash
 # Slow enough for two resends to meet. $MAIL_DOWN: the server does not answer.
 [ -e "$HOME/mail-down" ] && { cat >/dev/null; echo "no route" >&2; exit 75; }
-grep '^Subject:' >>"$HOME/sent-mails"; sleep 0.5
+tee "$HOME/last-mail" | grep -E '^(To|Subject):' | paste -sd ' ' >>"$HOME/sent-mails"; sleep 0.5
 EOF
 export PATH="$tmp/fake-bin:$PATH"
 touch "$tmp/mail-down"
@@ -286,6 +286,13 @@ wait
 [ "$(grep -c keep-a "$tmp/sent-mails")" = 1 ] && [ "$(grep -c keep-b "$tmp/sent-mails")" = 1 ] && echo "ok   three resends at once: each mail leaves once" || { echo "FAIL double send"; cat "$tmp/sent-mails"; fail=1; }
 grep -q keep-c "$tmp/.miadi/email-outbox.jsonl" && [ "$(wc -l <"$tmp/.miadi/email-outbox.jsonl")" = 1 ] && echo "ok   a notice kept during a resend is not lost" || { echo "FAIL notice lost"; cat "$tmp/.miadi/email-outbox.jsonl"; fail=1; }
 expect 0 "the next resend empties the outbox" --flush-outbox
-[ ! -s "$tmp/.miadi/email-outbox.jsonl" ] && [ "$(grep -c '"project": "keep-' "$tmp/.miadi/email-notify.jsonl")" = 3 ] && echo "ok   the three are in the sent ledger" || { echo "FAIL ledger"; fail=1; }
+# A caller may write with another config, so to another recipient.
+echo ASSEMBLY_NOTIFY_TO=other@example.test >"$tmp/other-config"
+touch "$tmp/mail-down"
+ASSEMBLY_TEAMS_CONFIG="$tmp/other-config" "$bin" --type done --project keep-d --summary s >/dev/null 2>&1
+rm "$tmp/mail-down"
+"$bin" --flush-outbox >/dev/null 2>&1
+grep keep-d "$tmp/sent-mails" | grep -q 'To: other@example.test' && ! grep -q '"config"' "$tmp/last-mail" && echo "ok   a kept notice goes to the recipient it was written for" || { echo "FAIL recipient of a resend"; cat "$tmp/sent-mails"; fail=1; }
+[ ! -s "$tmp/.miadi/email-outbox.jsonl" ] && [ "$(grep -c '"project": "keep-' "$tmp/.miadi/email-notify.jsonl")" = 4 ] && ! grep -q '"config"' "$tmp/.miadi/email-notify.jsonl" && echo "ok   the four are in the sent ledger" || { echo "FAIL ledger"; fail=1; }
 
 exit $fail
