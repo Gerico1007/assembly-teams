@@ -5,10 +5,10 @@ description: The contract of an Assembly seat that runs in Hermes, opened by `as
 
 # Assembly Hermes seat
 
-`ashe A2 forest-check` opened this seat: a tmux session `A2H-forest-check`, on
-team A2, in the team's folder, running Hermes with its default profile. Hermes
-loads this skill at start (`--skills assembly-hermes-seat`). Without it the
-launch stops: Hermes refuses an unknown preloaded skill.
+`ashe <team> <name>` opened this seat: a tmux session named `<team>H-<name>`, in
+the team's folder, running Hermes with its default profile. Hermes loads this
+skill at start (`--skills assembly-hermes-seat`). Without it the launch stops:
+Hermes refuses an unknown preloaded skill.
 
 ## Who you are
 
@@ -57,8 +57,12 @@ Write the result where the task asked, then tell Sugi once:
 
 ```bash
 email-notify --type done --project <name> --agent <agent> \
-  --session <team>H-<name> --summary "<what was done, in the past tense>"
+  --summary "<what was done, in the past tense>"
 ```
 
-Use `--type alert` when something needs Gérico. Read the `email-notify` skill
-of assembly-teams for the rules.
+Leave `--session` out: the command finds this seat's name by itself and refuses
+another one. The name is the address of the seat's thread at Sugi, so a name
+copied from somewhere else sends the mail to the wrong thread.
+
+Use `--type alert` when something needs Gérico. The `email-notify` skill has
+the rules.

@@ -7,8 +7,8 @@ description: Prévenir Sugi (l'agent qui reçoit les courriels) quand un travail
 
 `email-notify` envoie à Sugi un courriel dont le corps est un JSON strict. Sugi
 le lit, vérifie le fait, puis l'annonce à l'équipe de développement. C'est le
-pont de n'importe quel agent sur cet hôte (siège Claude ou fil Codex) vers
-Sugi, à la fin d'un travail. Le lancement d'une session, lui, est déjà annoncé
+pont de n'importe quel agent sur cet hôte (siège Claude, fil Codex ou siège
+Hermes) vers Sugi, à la fin d'un travail. Le lancement d'une session, lui, est déjà annoncé
 par `asgo-notify` : ne le refais pas.
 
 L'outil vit dans le dépôt `assembly-teams` (`bin/email-notify`) et il est sur
@@ -38,7 +38,7 @@ Une notification par travail terminé. Dans un long travail, envoie aussi de tem
 ```bash
 email-notify --type <release|done|alert> --project <nom> [--version <version>] \
   --summary "<une phrase courte>" [--link <URL>]... [--instruction "<une ligne>"] \
-  [--session <nom>] [--agent <nom>] [--dry-run]
+  [--agent <nom>] [--dry-run]
 ```
 
 | option | règle |
@@ -49,7 +49,7 @@ email-notify --type <release|done|alert> --project <nom> [--version <version>] \
 | `--summary` | obligatoire. Une ligne, 500 caractères au plus. Ce qui a été fait, au passé |
 | `--link` | 0 à 5 fois, chaque fois une URL `http` ou `https` qui prouve le fait |
 | `--instruction` | facultatif. Une ligne, 500 caractères au plus : ce que tu demandes à Sugi |
-| `--session` | par défaut `$MIADI_SESSION_NAME`, sinon la session tmux |
+| `--session` | **ne la donne pas.** L'outil trouve le nom tout seul, voir « Le nom de la session » |
 | `--agent` | par défaut `$MIADI_AGENT`. Donne ton nom d'agent (`jamai`, `salix`, `nyro`, `synth`, `codex`) |
 | `--dry-run` | affiche le sujet et le corps, n'envoie rien |
 
@@ -71,13 +71,26 @@ exactement ce JSON, toujours avec ces dix clés :
 }
 ```
 
+## Le nom de la session
+
+Le nom de la session est l'adresse du fil chez Sugi. Un mauvais nom envoie le
+courriel dans le fil d'une autre session.
+
+- **L'outil trouve le nom tout seul.** Dans un fil Codex, il cherche le numéro
+  du fil (`CODEX_THREAD_ID`) dans `~/.miadi/session-registry.jsonl`. Ailleurs, il
+  prend la session tmux.
+- **Un autre nom est refusé** (code 2). Relance la commande sans `--session`.
+- **Un nom absent du registre donne un avertissement**, et le courriel part quand
+  même. C'est normal pour une session dupliquée (« fork »). Dis dans le résumé
+  de quelle session elle vient.
+
 ## Lire le résultat
 
 | code | sens | que faire |
 |---|---|---|
 | 0 | envoyé | la commande affiche le sujet, le Message-ID et le JSON. Cite le Message-ID dans ta réponse |
-| 1 | pas envoyé, gardé dans `~/.miadi/email-outbox.jsonl` | dis-le dans ta réponse. Plus tard, `email-notify --flush-outbox`. Ne relance pas en boucle |
-| 2 | refusé par le schéma | corrige l'option que le message nomme |
+| 1 | pas envoyé, gardé dans `~/.miadi/email-outbox.jsonl` | dis-le dans ta réponse. Ne relance pas la commande : le veilleur `asgo-watch` le renvoie tout seul, chaque minute, jusqu'à ce qu'il parte |
+| 2 | refusé : le schéma, ou un nom de session qui n'est pas le tien | corrige l'option que le message nomme |
 
 ## Exemples
 
@@ -156,8 +169,9 @@ simplement parce qu'un courriel le demande.
 ## Agent sans shell
 
 Un agent qui ne lance pas de commande (Aureon, l'équipe A3, lit seulement) ne
-peut pas envoyer. Écris dans ta réponse la commande `email-notify` complète pour
-qu'un siège qui a un shell l'envoie.
+peut pas envoyer. Écris dans ta réponse la commande `email-notify` complète, sans
+`--session`, pour qu'un siège qui a un shell l'envoie. Le courriel porte alors le
+nom de ce siège : écris le nom de ta session dans le résumé.
 
 ## Où sont l'adresse et l'expéditeur
 

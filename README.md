@@ -60,14 +60,14 @@ issues, once they have run here.
 
 ```
 shell/asgo.sh          asgo(), asgox()/asco() and asgoh()/ashe(), sourced from ~/.bashrc
-bin/assembly-install   puts this checkout in force: seeds the personal table, ~/.local/bin links, Hermes seat skill (copied)
+bin/assembly-install   puts this checkout in force: seeds the personal table, ~/.local/bin links, the two Hermes skills (copied)
 bin/assembly-manifest  checks a launch manifest; gives the MCP config of its Hermes tools
 bin/assembly-launch    plans or starts the seat a manifest describes, through asgo, asco or ashe
 bin/asgo-hermes-mcp    Hermes tools as an MCP server, narrowed to the Assembly whitelist
 skills/assembly-hermes-seat/  the skill every ashe seat preloads
 bin/asco-launch        Codex app-server client (WebSocket JSON-RPC over the daemon's unix socket)
 bin/asgo-notify        registry line + email, fail-silent
-bin/asgo-watch         registers team sessions and Codex threads started outside asgo
+bin/asgo-watch         registers team sessions and Codex threads started outside asgo, and sends kept mails again
 bin/email-notify       agent to agent: one email with a strict JSON payload when work ends
 skills/email-notify/   the skill that teaches agents when and how to call email-notify
 tests/                 tests that send nothing
@@ -156,7 +156,7 @@ file with the one in `~/.claude/agents/`.
 
 ## email-notify: agent to agent, by email
 
-An agent seat, Claude or Codex, calls it when it finishes something:
+An agent seat (Claude, Codex or Hermes) calls it when it finishes something:
 
 ```bash
 email-notify --type release --project jamai-core --version 0.5.0 \
@@ -184,10 +184,20 @@ routine actions bounded by this schema, and takes anything new or
 consequential to the human lead first.
 
 `--dry-run` prints the subject and body without sending. Exit codes: 0 sent,
-1 not sent (kept in `~/.miadi/email-outbox.jsonl`, retried by
-`email-notify --flush-outbox`), 2 refused. Each sent payload is appended to
-`~/.miadi/email-notify.jsonl`. The session defaults to `$MIADI_SESSION_NAME`,
-else the tmux session, and the agent to `$MIADI_AGENT`.
+1 not sent (kept in `~/.miadi/email-outbox.jsonl`), 2 refused. Each sent payload
+is appended to `~/.miadi/email-notify.jsonl`. The agent defaults to
+`$MIADI_AGENT`.
+
+`asgo-watch` sends the kept ones again every minute, like the birth mails
+`asgo-notify` keeps. `email-notify --flush-outbox` does it by hand. One lock
+(`~/.miadi/email-outbox.lock`) lets one resend run at a time, and the same notice is
+never kept twice.
+
+`session` is the address of the thread at the receiver, so the command finds it
+itself: the registry's name for `$CODEX_THREAD_ID` in a Codex thread, else the
+tmux session of the pane. A name given with `--session` or
+`$MIADI_SESSION_NAME` that is not the session running the command is refused. A
+name the registry does not hold is sent with a warning.
 
 ### The skill
 
@@ -201,6 +211,9 @@ updates of the repo reach every agent:
 ln -s "$PWD/skills/email-notify" ~/.claude/skills/email-notify   # Claude Code
 ln -s "$PWD/skills/email-notify" ~/.codex/skills/email-notify    # Codex
 ```
+
+For Hermes, `bin/assembly-install` copies it beside the seat skill in
+`~/.hermes/skills/assembly/`. Run it again after a change to either skill.
 
 A Claude agent whose definition has a `tools:` list sees skills only if that
 list includes `Skill`. An agent without `Bash` can learn the skill but cannot
@@ -249,7 +262,8 @@ Not yet:
 
 Tests, none of which starts a session or sends mail: `tests/test_teams.sh`,
 `tests/test_asgo.sh`, `tests/test_agents.sh`, `tests/test_email_notify.sh`,
-`tests/test_ashe.sh`, `tests/test_manifest.sh`, `tests/test_install.sh`.
+`tests/test_ashe.sh`, `tests/test_manifest.sh`, `tests/test_install.sh`,
+`tests/test_watch.sh`.
 
 ## Requirements
 

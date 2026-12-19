@@ -7,7 +7,7 @@ bin="$here/bin/email-notify"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp" ASSEMBLY_TEAMS_CONFIG="$tmp/none"
-unset TMUX MIADI_SESSION_NAME MIADI_AGENT
+unset TMUX TMUX_PANE CODEX_THREAD_ID MIADI_SESSION_NAME MIADI_AGENT
 fail=0
 expect() {  # <exit code> <label> <args...>
   local want=$1 label=$2; shift 2
@@ -226,5 +226,66 @@ assert row['message_id'].startswith('<') and row['message_id'].endswith('>'), ro
 assert set(row) == {'type','project','version','summary','links','session','agent','host','at','instruction','message_id'}, row
 print('ok   sent ledger remembers Message-ID without changing payload schema')
 PY
+
+# The session name is the thread's address: found by itself, and never another one.
+# tmux is a stand-in that knows pane %7 only, in session $FAKE_TMUX.
+cat >"$tmp/fake-bin/tmux" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *"-t %7 "*) printf '%s\n' "$FAKE_TMUX" ;; *) printf '\n' ;; esac
+EOF
+chmod +x "$tmp/fake-bin/tmux"
+printf '%s\n' \
+  '{"session":"A4-claude","tool":"claude"}' \
+  'not json' \
+  '{"session":"A2X-codex","tool":"codex","thread_id":"t-2"}' \
+  '{"session":"A title with spaces","tool":"codex","thread_id":"t-3"}' \
+  '{"session":"A2H-hermes","tool":"hermes"}' >"$tmp/.miadi/session-registry.jsonl"
+signed() {  # <wanted session|refused> <warning|-> <label> <VAR=value...> -- <args...>
+  local want=$1 warn=$2 label=$3 got rc; shift 3
+  local -a vars=(); while [ "$1" != -- ]; do vars+=("$1"); shift; done; shift
+  env PATH="$tmp/fake-bin:$PATH" "${vars[@]}" "$bin" --type done --project p --summary s --dry-run "$@" >"$tmp/name.out" 2>"$tmp/name.err"; rc=$?
+  if [ $rc = 2 ]; then got=refused; else got=$(sed -n 's/^  "session": "\{0,1\}\([^",]*\).*/\1/p' "$tmp/name.out"); fi
+  if [ "$got" = "$want" ] && { [ "$warn" = - ] && ! grep -q warning "$tmp/name.err" || grep -q "warning: .*$warn" "$tmp/name.err"; }
+  then echo "ok   $label"; else echo "FAIL $label (got $got, wanted $want)"; cat "$tmp/name.err"; fail=1; fi
+}
+in_tmux=(TMUX=/tmp/s,1,0 TMUX_PANE=%7)
+signed A2X-codex - "Codex: the thread id gives the registry's name, outside tmux" CODEX_THREAD_ID=t-2 --
+signed A2X-codex - "Codex: its own name is accepted" CODEX_THREAD_ID=t-2 -- --session A2X-codex
+signed refused   - "Codex: another session's name is refused" CODEX_THREAD_ID=t-2 -- --session A4-claude
+signed A2X-codex - "Codex: the thread wins over a tmux session left in the environment" CODEX_THREAD_ID=t-2 "${in_tmux[@]}" FAKE_TMUX=A4-claude --
+signed null "no session name" "Codex: an unknown thread gives no name, with a warning" CODEX_THREAD_ID=t-9 --
+signed null "no session name" "Codex: a title with spaces gives no name, with a warning" CODEX_THREAD_ID=t-3 --
+signed A4-claude - "Claude: the tmux session of the pane" "${in_tmux[@]}" FAKE_TMUX=A4-claude --
+signed refused   - "Claude: the same name in another case is refused" "${in_tmux[@]}" FAKE_TMUX=A4-claude -- --session a4-claude
+signed A2H-hermes - "Hermes: the tmux session of the pane" "${in_tmux[@]}" FAKE_TMUX=A2H-hermes --
+signed refused   - "Hermes: the name copied from an example is refused" "${in_tmux[@]}" FAKE_TMUX=A2H-hermes -- --session A2H-forest-check
+grep -q 'this session is A2H-hermes' "$tmp/name.err" && echo "ok   the refusal names the real session" || { echo "FAIL refusal text"; cat "$tmp/name.err"; fail=1; }
+signed refused   - "a wrong \$MIADI_SESSION_NAME is refused too" "${in_tmux[@]}" FAKE_TMUX=A4-claude MIADI_SESSION_NAME=A2X-codex --
+signed A4-claude-fork1 "not in .*registry" "a name the registry does not hold: sent, with a warning" "${in_tmux[@]}" FAKE_TMUX=A4-claude-fork1 --
+signed A4-claude - "outside tmux and Codex, a known name is taken as given" X=1 -- --session A4-claude
+signed nowhere "not in .*registry" "outside tmux and Codex, an unknown name warns" X=1 -- --session nowhere
+
+# The outbox: the same notice is kept once, and one resend runs at a time.
+rm -f "$tmp/.miadi/email-outbox.jsonl"
+cat >"$tmp/fake-bin/msmtp" <<'EOF'
+#!/usr/bin/env bash
+# Slow enough for two resends to meet. $MAIL_DOWN: the server does not answer.
+[ -e "$HOME/mail-down" ] && { cat >/dev/null; echo "no route" >&2; exit 75; }
+grep '^Subject:' >>"$HOME/sent-mails"; sleep 0.5
+EOF
+export PATH="$tmp/fake-bin:$PATH"
+touch "$tmp/mail-down"
+expect 1 "mail down: the notice is kept" --type done --project keep-a --summary s
+expect 1 "mail down: a second notice is kept" --type done --project keep-b --summary s
+rm "$tmp/mail-down"
+expect 1 "the same notice, mail back: not sent a second time, it waits already" --type done --project keep-a --summary s
+[ "$(wc -l <"$tmp/.miadi/email-outbox.jsonl")" = 2 ] && [ ! -e "$tmp/sent-mails" ] && echo "ok   each notice is kept once" || { echo "FAIL outbox"; cat "$tmp/.miadi/email-outbox.jsonl"; fail=1; }
+for _ in 1 2 3; do "$bin" --flush-outbox >/dev/null 2>&1 & done
+sleep 0.3; printf '%s\n' '{"type":"done","project":"keep-c","version":null,"summary":"s","links":[],"session":null,"agent":null,"host":"h","at":"x","instruction":null}' >>"$tmp/.miadi/email-outbox.jsonl"
+wait
+[ "$(grep -c keep-a "$tmp/sent-mails")" = 1 ] && [ "$(grep -c keep-b "$tmp/sent-mails")" = 1 ] && echo "ok   three resends at once: each mail leaves once" || { echo "FAIL double send"; cat "$tmp/sent-mails"; fail=1; }
+grep -q keep-c "$tmp/.miadi/email-outbox.jsonl" && [ "$(wc -l <"$tmp/.miadi/email-outbox.jsonl")" = 1 ] && echo "ok   a notice kept during a resend is not lost" || { echo "FAIL notice lost"; cat "$tmp/.miadi/email-outbox.jsonl"; fail=1; }
+expect 0 "the next resend empties the outbox" --flush-outbox
+[ ! -s "$tmp/.miadi/email-outbox.jsonl" ] && [ "$(grep -c '"project": "keep-' "$tmp/.miadi/email-notify.jsonl")" = 3 ] && echo "ok   the three are in the sent ledger" || { echo "FAIL ledger"; fail=1; }
 
 exit $fail

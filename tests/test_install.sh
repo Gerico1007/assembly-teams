@@ -34,6 +34,10 @@ for c in asgo-notify asco-launch email-notify sugi-notify assembly-manifest asse
 done
 ok "every command is linked"
 [ -f "$HERMES_HOME/skills/assembly/assembly-hermes-seat/SKILL.md" ] && ok "the Hermes seat skill is in reach" || bad "seat skill"
+for s in assembly-hermes-seat email-notify; do
+  copy="$HERMES_HOME/skills/assembly/$s"
+  [ ! -L "$copy" ] && diff -rq "$here/skills/$s" "$copy" >/dev/null && ok "Hermes has its own copy of $s" || bad "Hermes copy of $s"
+done
 
 # A personal edit is the person's own: the next install keeps it.
 python3 - "$HOME/.config/assembly/teams.json" "$HOME/my-salix" <<'PY'
@@ -45,6 +49,11 @@ for t in doc["teams"]:
         t["folders"] = [folder]
 open(path, "w").write(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 PY
+echo "a stale line" >> "$HERMES_HOME/skills/assembly/email-notify/SKILL.md"
+"$here/bin/assembly-install" > "$tmp/stale" 2>&1
+diff -rq "$here/skills/email-notify" "$HERMES_HOME/skills/assembly/email-notify" >/dev/null \
+  && grep -q "a stale line" "$HOME/.local/state/assembly-teams/replaced/email-notify."*/SKILL.md \
+  && ok "a changed copy is replaced, and kept outside the skills tree" || bad "stale skill copy"
 echo "my own words" >> "$HOME/.config/assembly/README.md"
 "$here/bin/assembly-install" > "$tmp/again" 2>&1
 [ "$("$here/bin/asgo-teams" home A2)" = "$HOME/my-salix" ] \
