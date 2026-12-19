@@ -82,3 +82,14 @@ By 🌳 Salix (session `A2-asgo-execution-d6d9-261219`) on eury. The tarball was
 - Suites: 10 files, 199 checks, none failing, and 12 of 12 for `questions-reponses`.
 - `asgo … --dry-run` still writes the rendered agent to `~/.claude/agents/`. A dry run from another copy of this repo therefore changes the installed agent until the next launch from the first copy.
 - On a home that never had ASGO, the commands stop (exit 2) and name `bin/assembly-install`, which the package holds without exposing it as a command: `node_modules/asgo/bin/assembly-install`. It then seeds the table, and the values of `config.example` are still to be filled in.
+
+## 2026-12-19, the package asgo 0.1.0 again, with F1 and F2 corrected
+
+By 🌳 Salix (session `A2-asgo-corriger-publier-261219`) on eury, from `c5051e2`. Same engine versions as the entry above. The two last points of that entry are what changed.
+
+- F1: `asgo … --dry-run` writes nothing. In a home set up for it, the checksums of every file were the same before and after. It says on stderr which agent file a launch would write, and a hand edit still stops it (exit 3).
+- F2: `npm install -g` of the tarball gives four commands, `assembly-install` with the three launchers. In a home that never had ASGO, `asgo` stopped (exit 2) and named the command and its full path, `assembly-install` seeded the table and said where the config template is, and once that was copied and the team's folder existed `asgo A2 x --dry-run` printed its plan (exit 0).
+- One real session per engine, `A2-`, `A2X-` and `A2H-essai-paquet-corrige-261219`: opened (exit 0), in the registry, birth mail sent. Each ran `email-notify … --dry-run` without `--session` and answered its own name. Hermes did so on the second try: the first request had a stray `.` after the command, which it passed as an argument (exit 2).
+- The three were exited and their tmux sessions closed. The six files in `~/.claude/agents/` kept their checksums.
+- Suites: 10 files, 206 checks, none failing.
+- Known, not corrected: `asgox` has no `--dry-run`. It takes the word as the first message and opens a real thread.
