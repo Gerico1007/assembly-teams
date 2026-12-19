@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# asgo and asco build their command from the table, and --dry-run rings no bell.
+# asgo and asgox build their command from the table, and --dry-run rings no bell.
 # mct, asco-launch and asgo-notify are stand-ins: nothing starts, nothing is mailed.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,20 +37,23 @@ grep -q -- '--dry-run' "$calls" && [ ! -s "$bells" ] && ok "asgo --dry-run: plan
 
 asgo NOPE x >/dev/null 2>&1; [ $? = 2 ] && ok "asgo unknown team: exit 2" || bad "asgo unknown team"
 
-# the one-family alias: asgox is asco, same title, same thread call
+# the old name: asco still opens the same thread, and says asgox on stderr
 : > "$calls"; : > "$bells"
-asgox A1 aliasx "hello" >/dev/null 2>&1; settle
-grep -q -- "--title A1X-aliasx --cwd $("$teams" home A1) --instructions-file " "$calls" \
-  && ok "asgox A1 opens the Codex thread asco would" || { bad "asgox alias"; cat "$calls"; }
-asgox --help 2>/dev/null | grep -q "asgox" && asgo --help 2>/dev/null | grep -q "asgoh" \
-  && ok "help shows the asgo/asgox/asgoh family" || bad "family help"
+out=$(asco A1 old-name "hello" 2>"$tmp/err"); rc=$?; settle
+[ $rc = 0 ] && grep -q -- "--title A1X-old-name --cwd $("$teams" home A1) --instructions-file " "$calls" \
+  && printf '%s' "$out" | grep -q "^threadId: t-1$" && ok "asco still opens the thread asgox would" || { bad "asco, the old name"; cat "$calls"; }
+[ "$(cat "$tmp/err")" = "asco s'appelle maintenant asgox : je le lance." ] && ok "asco reminds the new name in one line" || { bad "asco reminder"; cat "$tmp/err"; }
+asco A9 x >/dev/null 2>&1; [ $? = 2 ] && ok "asco keeps the exit code of asgox" || bad "asco exit code"
+for c in asgo asgox asgoh asdraft asxdraft; do $c --help 2>&1; done > "$tmp/help"
+grep -q asgox "$tmp/help" && grep -q asgoh "$tmp/help" && ! grep -qwE "asco|ashe" "$tmp/help" \
+  && ok "every help shows asgo, asgox and asgoh, and no old name" || { bad "family help"; grep -nwE "asco|ashe" "$tmp/help"; }
 
 # names: the team in front once
 : > "$calls"; asgo A1 A1-studio >/dev/null 2>&1; asgo A1 a1-lower >/dev/null 2>&1; settle
 grep -q -- " A1 A1-studio$" "$calls" && grep -q -- " A1 a1-lower$" "$calls" && ! grep -q "A1-A1-" "$calls" && ok "asgo keeps a name that already starts with A1-" || { bad "asgo names"; cat "$calls"; }
-: > "$calls"; asco A1 A1-studio >/dev/null 2>&1; asco A1 A1X-studio2 >/dev/null 2>&1; settle
-grep -q -- "--title A1X-studio --" "$calls" && grep -q -- "--title A1X-studio2 --" "$calls" && ok "asco puts A1X- once: A1-studio and A1X-studio2 give A1X-…" || { bad "asco names"; cat "$calls"; }
-asco A1 A1- >/dev/null 2>&1; [ $? = 2 ] && ok "asco A1 A1-: no name left, exit 2" || bad "asco empty name"
+: > "$calls"; asgox A1 A1-studio >/dev/null 2>&1; asgox A1 A1X-studio2 >/dev/null 2>&1; settle
+grep -q -- "--title A1X-studio --" "$calls" && grep -q -- "--title A1X-studio2 --" "$calls" && ok "asgox puts A1X- once: A1-studio and A1X-studio2 give A1X-…" || { bad "asgox names"; cat "$calls"; }
+asgox A1 A1- >/dev/null 2>&1; [ $? = 2 ] && ok "asgox A1 A1-: no name left, exit 2" || bad "asgox empty name"
 
 : > "$calls"
 echo "hand edit" >> "$HOME/.claude/agents/salix.md"
@@ -58,17 +61,17 @@ asgo A2 s-edit >/dev/null 2>&1; rc=$?
 [ $rc = 3 ] && [ ! -s "$calls" ] && ok "asgo stops (exit 3) when the agent copy was edited by hand" || { bad "hand edit: exit $rc"; cat "$calls"; }
 
 : > "$calls"; : > "$bells"
-asco A3 short "hello" >/dev/null 2>&1; settle
-grep -q -- "--title A3X-short --cwd $("$teams" home A3) --instructions-file " "$calls" && ok "asco A3: title, folder and persona from the table" || { bad "asco"; cat "$calls"; }
-grep -q -- "--sandbox read-only --prompt hello" "$calls" && ok "asco A3: read-only sandbox from the table" || { bad "asco A3 sandbox"; cat "$calls"; }
+asgox A3 short "hello" >/dev/null 2>&1; settle
+grep -q -- "--title A3X-short --cwd $("$teams" home A3) --instructions-file " "$calls" && ok "asgox A3: title, folder and persona from the table" || { bad "asgox"; cat "$calls"; }
+grep -q -- "--sandbox read-only --prompt hello" "$calls" && ok "asgox A3: read-only sandbox from the table" || { bad "asgox A3 sandbox"; cat "$calls"; }
 : > "$calls"
-asco A1 short1 >/dev/null 2>&1; settle
-grep -q -- "--instructions-file " "$calls" && ! grep -q -- "--sandbox" "$calls" && ok "asco A1: persona, no sandbox override" || { bad "asco A1"; cat "$calls"; }
-grep -q -- "--tool codex --thread-id t-1" "$bells" && ok "asco rings the bell with the thread id" || bad "asco: no bell"
-grep -q -- "^mct new A1 A1X-short1 --cwd $("$teams" home A1) --launch codex resume t-1 --no-name -d$" "$calls" && ok "asco opens tmux session A1X-short1 on A1 with codex resume of the thread" || { bad "asco tmux"; cat "$calls"; }
+asgox A1 short1 >/dev/null 2>&1; settle
+grep -q -- "--instructions-file " "$calls" && ! grep -q -- "--sandbox" "$calls" && ok "asgox A1: persona, no sandbox override" || { bad "asgox A1"; cat "$calls"; }
+grep -q -- "--source asgox --tool codex --thread-id t-1" "$bells" && ok "asgox rings the bell with the thread id" || bad "asgox: no bell"
+grep -q -- "^mct new A1 A1X-short1 --cwd $("$teams" home A1) --launch codex resume t-1 --no-name -d$" "$calls" && ok "asgox opens tmux session A1X-short1 on A1 with codex resume of the thread" || { bad "asgox tmux"; cat "$calls"; }
 : > "$calls"
-asco A5 talk "hello" -a >/dev/null 2>&1; settle
-grep -q -- "--prompt hello" "$calls" && grep -q -- "^mct new A5 A5X-talk .* --no-name -d -a$" "$calls" && ok "asco -a: prompt kept, session entered" || { bad "asco -a"; cat "$calls"; }
+asgox A5 talk "hello" -a >/dev/null 2>&1; settle
+grep -q -- "--prompt hello" "$calls" && grep -q -- "^mct new A5 A5X-talk .* --no-name -d -a$" "$calls" && ok "asgox -a: prompt kept, session entered" || { bad "asgox -a"; cat "$calls"; }
 
 # M8: asgo chooses the Claude session id, mct gets it, the bell records it
 : > "$calls"; : > "$bells"
@@ -97,11 +100,11 @@ grep -q -- "new-session -d -s asdraft-[0-9]\{10\} -e MIADI_DRAFT_SESSION_ID=" "$
 grep -q -- "send-keys -t =asdraft-[0-9]\{10\}: -l asgo A-[0-9]\{10\}" "$tmuxlog" && grep -q -- "-N 11 Left" "$tmuxlog" && ok "asdraft: types 'asgo A' and puts the cursor before -<minute>" || { bad "asdraft typing"; cat "$tmuxlog"; }
 ! grep -q -- "attach\|switch-client" "$tmuxlog" && ok "asdraft -d stays here" || bad "asdraft -d attached"
 : > "$tmuxlog"; asxdraft -d >/dev/null; python3 -c 'import time; time.sleep(0.8)'
-grep -q -- "new-session -d -s asxdraft-[0-9]\{10\}$" "$tmuxlog" && grep -q -- "-l asco A-[0-9]\{10\}" "$tmuxlog" && ok "asxdraft: session asxdraft-<minute>, 'asco A' typed, no Claude id" || { bad "asxdraft"; cat "$tmuxlog"; }
+grep -q -- "new-session -d -s asxdraft-[0-9]\{10\}$" "$tmuxlog" && grep -q -- "-l asgox A-[0-9]\{10\}" "$tmuxlog" && ok "asxdraft: session asxdraft-<minute>, 'asgox A' typed, no Claude id" || { bad "asxdraft"; cat "$tmuxlog"; }
 : > "$tmuxlog"; asdraft A1 -d >/dev/null; python3 -c 'import time; time.sleep(0.8)'
 grep -q -- "new-session -d -s asdraft-A1-[0-9]\{10\} -e MIADI_DRAFT_SESSION_ID=" "$tmuxlog" && grep -q -- "-l asgo A1 -[0-9]\{10\}" "$tmuxlog" && ok "asdraft A1: session asdraft-A1-<minute>, 'asgo A1 ' typed" || { bad "asdraft A1"; cat "$tmuxlog"; }
 : > "$tmuxlog"; asxdraft -d A3 >/dev/null; python3 -c 'import time; time.sleep(0.8)'
-grep -q -- "-l asco A3 -[0-9]\{10\}" "$tmuxlog" && ok "asxdraft A3: 'asco A3 ' typed" || { bad "asxdraft A3"; cat "$tmuxlog"; }
+grep -q -- "-l asgox A3 -[0-9]\{10\}" "$tmuxlog" && ok "asxdraft A3: 'asgox A3 ' typed" || { bad "asxdraft A3"; cat "$tmuxlog"; }
 asdraft A9 -d >/dev/null 2>&1; [ $? = 2 ] && ok "asdraft unknown team: exit 2" || bad "asdraft A9"
 unset -f tmux
 

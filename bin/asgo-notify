@@ -150,7 +150,7 @@ def send_payload(payload):
                                  payload.get("team", ""),
                                  payload.get("thread_id", ""),
                                  payload.get("source", "")))
-        subject = "[asco] %s" % payload["session"]
+        subject = "[asgox] %s" % payload["session"]
     elif payload.get("tool") == "hermes":
         human = ("Hermes Assembly seat launched on %s: %s (team %s, agent %s, "
                  "Hermes source %s, Hermes session %s)" % (
@@ -158,7 +158,7 @@ def send_payload(payload):
                      payload.get("team", ""), payload.get("agent", ""),
                      payload.get("hermes_session_source", ""),
                      payload.get("hermes_session_id", "pending")))
-        subject = "[ashe] %s" % payload["session"]
+        subject = "[asgoh] %s" % payload["session"]
     else:
         human = ("Assembly session launched on %s: %s (team %s, agent %s, "
                  "source %s)" % (payload.get("host", HOST_LABEL),

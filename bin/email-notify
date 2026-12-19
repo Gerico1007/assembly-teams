@@ -43,6 +43,8 @@ POLL_SECONDS = 60
 MIADI = os.path.expanduser("~/.miadi")
 LEDGER = os.path.join(MIADI, "email-notify.jsonl")
 OUTBOX = os.path.join(MIADI, "email-outbox.jsonl")
+OUTBOX_LOCK = os.path.join(MIADI, "email-outbox.lock")
+REGISTRY = os.path.join(MIADI, "session-registry.jsonl")
 LOG = os.path.join(MIADI, "email-notify.log")
 MSMTPRC = os.path.expanduser("~/.msmtprc")
 CONFIG = os.environ.get("ASSEMBLY_TEAMS_CONFIG") or os.path.expanduser(
@@ -76,6 +78,10 @@ def load_config(path=CONFIG):
     return conf
 
 
+def recipient(conf):
+    return conf.get("ASSEMBLY_NOTIFY_TO", "").strip()
+
+
 def log(msg):
     try:
         os.makedirs(MIADI, exist_ok=True)
@@ -96,13 +102,71 @@ def append_jsonl(path, payload):
 def tmux_session():
     if not os.environ.get("TMUX"):
         return ""
+    # The pane this command runs in, not the session tmux used last.
+    pane = os.environ.get("TMUX_PANE")
+    target = ["-t", pane] if pane else []
     try:
-        out = subprocess.run(["tmux", "display-message", "-p", "#S"],
+        out = subprocess.run(["tmux", "display-message", "-p"] + target + ["#S"],
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              timeout=10, text=True).stdout.strip()
         return out
     except Exception:
         return ""
+
+
+def registry_rows():
+    """The sessions recorded on this host at launch; a bad line is skipped."""
+    rows = []
+    try:
+        with open(REGISTRY) as fh:
+            for line in fh:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(row, dict):
+                    rows.append(row)
+    except OSError:
+        pass
+    return rows
+
+
+def real_session(rows):
+    """The session this command runs in, or "" when the host cannot tell.
+
+    Codex runs a thread's commands from its daemon, outside tmux, and gives
+    them the thread's id: the registry holds the name that goes with it.
+    """
+    thread = os.environ.get("CODEX_THREAD_ID")
+    name = ""
+    if thread:
+        name = next((str(row.get("session") or "") for row in rows
+                     if row.get("thread_id") == thread), "")
+    name = name or tmux_session()
+    # A title with spaces cannot travel in the payload, so it binds nothing.
+    return name if NAME_RE.match(name) else ""
+
+
+def session_name(given, label, rows):
+    """The payload's session. It is the address of the thread at the receiver,
+    so a given name that is not the session running the command is refused."""
+    real = real_session(rows)
+    if given and not NAME_RE.match(given):
+        raise Refused("%s must be a name without spaces" % label)
+    if given and real and given != real:
+        raise Refused("%s says %s, but this session is %s. Leave --session "
+                      "out: the name is found by itself" % (label, given, real))
+    return given or real or None
+
+
+def session_warning(session, rows):
+    """What may keep the receiver from finding the thread, or None."""
+    if not session:
+        return "no session name: the receiver has to guess the thread"
+    if not any(row.get("session") == session for row in rows):
+        return ("session %s is not in %s: the receiver may not find its thread"
+                % (session, REGISTRY))
+    return None
 
 
 def clean_text(text):
@@ -111,7 +175,7 @@ def clean_text(text):
     return re.sub(r" {2,}", " ", text)
 
 
-def build_payload(args, host):
+def build_payload(args, host, rows):
     """The strict payload, or Refused with the reason."""
     if args.type not in TYPES:
         raise Refused("--type must be one of %s" % ", ".join(TYPES))
@@ -137,12 +201,12 @@ def build_payload(args, host):
     if instruction is not None and len(instruction) > INSTRUCTION_MAX:
         raise Refused("--instruction is longer than %d characters"
                       % INSTRUCTION_MAX)
-    session = args.session or os.environ.get("MIADI_SESSION_NAME") \
-        or tmux_session() or None
+    session = session_name(
+        args.session or os.environ.get("MIADI_SESSION_NAME"),
+        "--session" if args.session else "$MIADI_SESSION_NAME", rows)
     agent = args.agent or os.environ.get("MIADI_AGENT") or None
-    for label, value in (("--session", session), ("--agent", agent)):
-        if value is not None and not NAME_RE.match(value):
-            raise Refused("%s must be a name without spaces" % label)
+    if agent is not None and not NAME_RE.match(agent):
+        raise Refused("--agent must be a name without spaces")
     payload = {
         "type": args.type,
         "project": args.project,
@@ -204,30 +268,86 @@ def transport_ready(to_addr):
     return None
 
 
-def flush_outbox(to_addr):
-    """Send each kept payload again. Returns (sent, kept)."""
+@contextmanager
+def outbox_lock():
+    """One resend at a time: yields False while another process resends."""
+    os.makedirs(MIADI, exist_ok=True)
+    with open(OUTBOX_LOCK, "a") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def outbox_lines():
     try:
         with open(OUTBOX) as fh:
-            rows = [json.loads(line) for line in fh if line.strip()]
+            fcntl.flock(fh, fcntl.LOCK_SH)
+            return [line for line in fh if line.strip()]
     except FileNotFoundError:
-        return 0, 0
-    if transport_ready(to_addr):
-        return 0, len(rows)
-    sent, kept = 0, []
-    for payload in rows:
-        try:
-            msg = message_of(payload, to_addr)
-            send(msg)
-            append_jsonl(LEDGER, sent_record(payload, msg))
-            sent += 1
-        except Exception as exc:
-            log("outbox resend FAILED for %s: %s" % (subject_of(payload), exc))
-            kept.append(payload)
-    with open(OUTBOX, "w") as fh:
+        return []
+
+
+def outbox_drop(line):
+    """Take one sent line out, and keep what was added in the meantime."""
+    with open(OUTBOX, "r+") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
-        for payload in kept:
-            fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
-    return sent, len(kept)
+        lines = fh.readlines()
+        if line in lines:
+            lines.remove(line)
+        fh.seek(0)
+        fh.writelines(lines)
+        fh.truncate()
+
+
+def waits_in_outbox(payload):
+    """True when the same notice for the same recipient, whatever its hour, is
+    already kept."""
+    for line in outbox_lines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if row.get("config") in (None, os.path.abspath(CONFIG)) and all(
+                row.get(key) == payload[key] for key in KEYS if key != "at"):
+            return True
+    return False
+
+
+def flush_outbox():
+    """Send each kept payload again, once, to the recipient of the config it
+    was written with. Returns (sent, kept)."""
+    sent = 0
+    with outbox_lock() as mine:
+        if mine:
+            for line in outbox_lines():
+                try:
+                    row = json.loads(line)
+                    payload = {key: row[key] for key in KEYS}
+                    to_addr = recipient(load_config(row.get("config", CONFIG)))
+                    msg = message_of(payload, to_addr)
+                except Exception as exc:
+                    log("outbox line unreadable, kept: %s" % exc)
+                    continue
+                if transport_ready(to_addr):
+                    continue
+                try:
+                    send(msg)
+                except subprocess.TimeoutExpired:
+                    log("outbox resend TIMED OUT for %s" % subject_of(payload))
+                    break  # the next ones would wait as long
+                except Exception as exc:
+                    log("outbox resend FAILED for %s: %s"
+                        % (subject_of(payload), exc))
+                    continue
+                outbox_drop(line)
+                append_jsonl(LEDGER, sent_record(payload, msg))
+                log("outbox resent %s %s" % (subject_of(payload),
+                                             msg["Message-ID"]))
+                sent += 1
+    return sent, len(outbox_lines())
 
 
 def decoded_header(value):
@@ -666,8 +786,9 @@ def main(argv=None):
     ap.add_argument("--instruction",
                     help="optional: one short line asking the receiver to do "
                     "something (at most %d characters)" % INSTRUCTION_MAX)
-    ap.add_argument("--session", help="with send: default: $MIADI_SESSION_NAME, "
-                    "else the tmux session; with --inbox: reply-session filter")
+    ap.add_argument("--session", help="with send: leave it out, the name comes "
+                    "from the Codex thread or the tmux session, and another "
+                    "name is refused; with --inbox: reply-session filter")
     ap.add_argument("--agent", help="default: $MIADI_AGENT")
     ap.add_argument("--dry-run", action="store_true",
                     help="print the subject and the body, send nothing")
@@ -676,7 +797,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     conf = load_config()
-    to_addr = conf.get("ASSEMBLY_NOTIFY_TO", "").strip()
+    to_addr = recipient(conf)
     host = conf.get("ASSEMBLY_HOST_LABEL", "").strip() or socket.gethostname()
 
     try:
@@ -710,7 +831,7 @@ def main(argv=None):
         return 1
 
     if args.flush_outbox:
-        sent, kept = flush_outbox(to_addr)
+        sent, kept = flush_outbox()
         print("email-notify: outbox %d sent, %d kept" % (sent, kept))
         return 0 if kept == 0 else 1
 
@@ -718,11 +839,15 @@ def main(argv=None):
         ap.print_usage(sys.stderr)
         print("email-notify: --type and --project are required", file=sys.stderr)
         return 2
+    rows = registry_rows()
     try:
-        payload = build_payload(args, host)
+        payload = build_payload(args, host, rows)
     except Refused as exc:
         print("email-notify: refused: %s" % exc, file=sys.stderr)
         return 2
+    warning = session_warning(payload["session"], rows)
+    if warning:
+        print("email-notify: warning: %s" % warning, file=sys.stderr)
 
     if args.dry_run:
         print("Subject: %s" % subject_of(payload))
@@ -730,6 +855,11 @@ def main(argv=None):
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
+    if waits_in_outbox(payload):
+        print("email-notify: not sent: the same notice already waits in %s. "
+              "asgo-watch sends it every minute, do not repeat it" % OUTBOX,
+              file=sys.stderr)
+        return 1
     problem = transport_ready(to_addr)
     if problem is None:
         msg = message_of(payload, to_addr)
@@ -738,10 +868,12 @@ def main(argv=None):
         except Exception as exc:
             problem = str(exc)
     if problem is not None:
-        append_jsonl(OUTBOX, payload)
+        # Which config, not which address: the resend goes to the same recipient.
+        append_jsonl(OUTBOX, dict(payload, config=os.path.abspath(CONFIG)))
         log("NOT SENT %s: %s (kept in outbox)" % (subject_of(payload), problem))
-        print("email-notify: not sent (%s); kept in %s, retry with "
-              "--flush-outbox" % (problem, OUTBOX), file=sys.stderr)
+        print("email-notify: not sent (%s); kept in %s. asgo-watch tries again "
+              "every minute (by hand: --flush-outbox), do not repeat it"
+              % (problem, OUTBOX), file=sys.stderr)
         return 1
     append_jsonl(LEDGER, sent_record(payload, msg))
     log("sent %s %s" % (subject_of(payload), msg["Message-ID"]))

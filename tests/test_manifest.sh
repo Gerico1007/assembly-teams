@@ -111,8 +111,8 @@ import json
 import sys
 p = json.load(open(sys.argv[1]))
 assert p["runner"] == "hermes", p
-assert p["command"] == ["ashe", "A2", "forest-contract", "--toolsets", "terminal,file,skills"], p
+assert p["command"] == ["asgoh", "A2", "forest-contract", "--toolsets", "terminal,file,skills"], p
 PY
-[ $? -eq 0 ] && ok "manifest runner plans a native ASHE seat without starting it" || bad "Hermes manifest plan"
+[ $? -eq 0 ] && ok "manifest runner plans a native Hermes seat without starting it" || bad "Hermes manifest plan"
 
 exit "$fail"

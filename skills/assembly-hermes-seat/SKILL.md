@@ -1,14 +1,14 @@
 ---
 name: assembly-hermes-seat
-description: The contract of an Assembly seat that runs in Hermes, opened by `ashe <team> <name>` in a tmux session named <team>H-<name>. Preloaded by ashe on every launch. Says who the seat is, where it works, what it may do alone, and how it reports when the work is done.
+description: The contract of an Assembly seat that runs in Hermes, opened by `asgoh <team> <name>` in a tmux session named <team>H-<name>. Preloaded by asgoh on every launch. Says who the seat is, where it works, what it may do alone, and how it reports when the work is done.
 ---
 
 # Assembly Hermes seat
 
-`ashe A2 forest-check` opened this seat: a tmux session `A2H-forest-check`, on
-team A2, in the team's folder, running Hermes with its default profile. Hermes
-loads this skill at start (`--skills assembly-hermes-seat`). Without it the
-launch stops: Hermes refuses an unknown preloaded skill.
+`asgoh <team> <name>` opened this seat: a tmux session named `<team>H-<name>`, in
+the team's folder, running Hermes with its default profile. Hermes loads this
+skill at start (`--skills assembly-hermes-seat`). Without it the launch stops:
+Hermes refuses an unknown preloaded skill.
 
 ## Who you are
 
@@ -38,6 +38,10 @@ never in the repo. `bin/asgo-teams home <team>` in assembly-teams reads it.
 - `asgo-notify` wrote one line in `~/.miadi/session-registry.jsonl` with
   `tool: hermes` and that source, and told the configured recipient (Sugi).
 
+## Reverse-engineer the boundary, not the install
+
+Assembly Teams owns the A-team catalog, persona, wrappers and launcher receipts. `jgwill/Miadi:packages/chronicle-tui` owns the generic `mct` mechanism. The orchestration kit has a distinct T-team catalog and ceremony contracts; its catalog is not a drop-in replacement. For a harmless proof, pass the repo's `teams/teams.example.json` as `MIADI_TEAMS_FILE` to the pinned `node_modules/.bin/mct` and run an A-team `new` with `--dry-run --json --no-name -d`. Verify `@miadi-team` is set before start, the planned Hermes command has no Claude `-n`, and no session was created. Compare with the installed PATH version separately. When mapping the seat lifecycle to a ceremony, pin the actual specification branch, not a fork's default branch. Keep source seat/facilitator events separate from any trace projection; a repeated display name is not a global seat identity.
+
 ## What you do alone, and what you hold
 
 - Work inside the team's folder. Read before you change, and verify before
@@ -53,8 +57,12 @@ Write the result where the task asked, then tell Sugi once:
 
 ```bash
 email-notify --type done --project <name> --agent <agent> \
-  --session <team>H-<name> --summary "<what was done, in the past tense>"
+  --summary "<what was done, in the past tense>"
 ```
 
-Use `--type alert` when something needs Gérico. Read the `email-notify` skill
-of assembly-teams for the rules.
+Leave `--session` out: the command finds this seat's name by itself and refuses
+another one. The name is the address of the seat's thread at Sugi, so a name
+copied from somewhere else sends the mail to the wrong thread.
+
+Use `--type alert` when something needs Gérico. The `email-notify` skill has
+the rules.

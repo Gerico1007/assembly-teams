@@ -1,6 +1,7 @@
-# asgo, asgox/asco and asgoh/ashe: start an Assembly seat in Claude
+# asgo, asgox and asgoh: start an Assembly seat in Claude
 # (through mct), Codex or Hermes. One family: no suffix is Claude, X is
 # Codex, H is Hermes, as in the session titles (A4-, A4X-, A4H-).
+# asco and ashe, the names until 2026-12-18, still work and say the new one.
 # Source this file from ~/.bashrc.
 
 # The repo this file lives in. bin/asgo-teams reads the personal team
@@ -30,11 +31,11 @@ _assembly_fresh_sid() {
   printf '%s\n' "$sid"
 }
 
-# _assembly_draft <asgo|asco> <draft name> <detach 0|1> [team]: a tmux session of
-# its own, <draft name>[-<team>]-<minute>, with the start of an asgo or asco line
+# _assembly_draft <asgo|asgox> <draft name> <detach 0|1> [team]: a tmux session of
+# its own, <draft name>[-<team>]-<minute>, with the start of an asgo or asgox line
 # typed at its prompt and "-<minute>" after the cursor, not sent:
-#   no team    "asgo A"           "asco A"
-#   team A1    "asgo A1 "         "asco A1 "   (each puts A1- or A1X- in front)
+#   no team    "asgo A"           "asgox A"
+#   team A1    "asgo A1 "         "asgox A1 "  (each puts A1- or A1X- in front)
 # tide keeps the unsent line, across a reboot too.
 # For asgo the Claude session id is chosen now (MIADI_DRAFT_SESSION_ID in the
 # session), so the seat it starts is known before it starts.
@@ -45,7 +46,7 @@ _assembly_draft() {
   name="$draft-${team:+$team-}$minute"
   if ! tmux has-session -t "=$name" 2>/dev/null; then
     if [ -n "$team" ]; then
-      # asgo and asco put the team in front of the name themselves.
+      # asgo and asgox put the team in front of the name themselves.
       prefix="$team "
     else
       # What the team ids start with (A for A1 to A5): the line stops after it.
@@ -97,8 +98,8 @@ UTILISATION
 
 LA FAMILLE
   asgo   Claude   titre <équipe>-<nom>    (ex. A4-note)
-  asgox  Codex    titre <équipe>X-<nom>   (ex. A4X-note; asco dit la même chose)
-  asgoh  Hermes   titre <équipe>H-<nom>   (ex. A4H-note; ashe dit la même chose)
+  asgox  Codex    titre <équipe>X-<nom>   (ex. A4X-note)
+  asgoh  Hermes   titre <équipe>H-<nom>   (ex. A4H-note)
   Même équipe, même agent, même dossier : seul le moteur change.
 
 ASGO_AIDE
@@ -151,7 +152,7 @@ ASGO_AIDE
     return 2
   fi
   session="${2:-}"
-  # The name starts with its team, as asco's titles do: asgo A1 studio gives
+  # The name starts with its team, as asgox's titles do: asgo A1 studio gives
   # A1-studio. A name that already starts with "A1-" is kept as typed.
   if [ -n "$session" ] && [[ $session != -* ]] && [[ ${session,,} != "${1,,}-"* ]]; then
     session="$1-$session"
@@ -180,39 +181,38 @@ ASGO_AIDE
   return $rc
 }
 
-# asco <A1-A5> <short-name> ["prompt"]: start a Codex thread (ASGO's twin)
-# Ajouté le 2026-11-28. Contrairement à asgo (Claude, tmux + mct), asco crée
+# asgox <A1-A5> <short-name> ["prompt"]: start a Codex thread (ASGO's twin)
+# Ajouté le 2026-11-28. Contrairement à asgo (Claude, tmux + mct), asgox crée
 # un fil Codex dans le démon app-server local (contrôle à distance activé) :
 # le fil apparaît dans l'app ChatGPT (cet hôte) et son titre est
 # <équipe>X-<short-name> — le X collé à l'équipe marque Codex vs Claude.
 # Le threadId est le « handle » : il est inscrit dans
 # ~/.miadi/session-registry.jsonl et envoyé par courriel via asgo-notify
 # (--tool codex), en arrière-plan, sans jamais bloquer le lancement.
-asco() {
+asgox() {
   local dir title short out rc tid agent sandbox instr prompt="" attach="" word
   local teams="$ASSEMBLY_TEAMS_HOME/bin/asgo-teams"
   local launch="${ASCO_LAUNCH:-$ASSEMBLY_TEAMS_HOME/bin/asco-launch}"
   local -a extra=()
   case "${1:-}" in
     -h|--help|"")
-      cat <<'ASCO_AIDE'
-asco (alias asgox) : ouvre un fil Codex dans le démon local (visible dans
-       ChatGPT), et une session tmux du même nom où Codex suit ce fil, comme asgo.
-       Famille : asgo = Claude, asgox/asco = Codex (X), asgoh/ashe = Hermes (H).
+      cat <<'ASGOX_AIDE'
+asgox : ouvre un fil Codex dans le démon local (visible dans ChatGPT), et une
+        session tmux du même nom où Codex suit ce fil, comme asgo.
+        Famille : asgo = Claude, asgox = Codex (X), asgoh = Hermes (H).
 
 UTILISATION
-  asco <équipe> <nom-court> ["premier message"] [-a]
   asgox <équipe> <nom-court> ["premier message"] [-a]
 
-ASCO_AIDE
+ASGOX_AIDE
       printf '  <équipe>       %s — même dossier que l'"'"'équipe asgo\n' "$("$teams" choices fr)"
-      cat <<'ASCO_AIDE'
+      cat <<'ASGOX_AIDE'
   <nom-court>    sans espace; le titre complet devient <équipe>X-<nom-court>
   "premier message"  facultatif; envoyé comme premier tour du fil
   -a             entrer dans la session tmux tout de suite. Sans -a, elle
                  démarre en arrière-plan et tu restes où tu es.
 
-CE QUE FAIT asco
+CE QUE FAIT asgox
   1. Il crée le fil Codex dans le dossier de l'équipe, avec l'agent de
      l'équipe comme instructions, et le titre <équipe>X-<nom-court>.
   2. Il ouvre une session tmux de ce nom, marquée de l'équipe, où
@@ -222,18 +222,18 @@ CE QUE FAIT asco
      un courriel à l'adresse de la config.
 
 EXEMPLE
-  asco A5 handle-test-261128 "Test. Ne fais rien, réponds READY."
-ASCO_AIDE
+  asgox A5 handle-test-261128 "Test. Ne fais rien, réponds READY."
+ASGOX_AIDE
       return 0 ;;
   esac
   # The team's folder, from the personal table.
   if ! dir=$("$teams" home "$1"); then
-    echo "asco: $("$teams" choices en)" >&2
+    echo "asgox: $("$teams" choices en)" >&2
     return 2
   fi
   short="${2:-}"
-  # The title is <team>X-<name>, with the team once: asco A1 A1-studio and
-  # asco A1 A1X-studio both give A1X-studio, like asco A1 studio.
+  # The title is <team>X-<name>, with the team once: asgox A1 A1-studio and
+  # asgox A1 A1X-studio both give A1X-studio, like asgox A1 studio.
   if [[ ${short,,} == "${1,,}x-"* ]]; then short=${short:${#1}+2}
   elif [[ ${short,,} == "${1,,}-"* ]]; then short=${short:${#1}+1}
   fi
@@ -244,7 +244,7 @@ ASCO_AIDE
     esac
   done
   if [ -z "$short" ]; then
-    echo "asco: il faut un nom court (asco <équipe> <nom-court>)" >&2
+    echo "asgox: il faut un nom court (asgox <équipe> <nom-court>)" >&2
     return 2
   fi
   title="$1X-$short"
@@ -256,7 +256,7 @@ ASCO_AIDE
   if [ -n "$agent" ] && "$ASSEMBLY_TEAMS_HOME/bin/asgo-agents" body "$agent" > "$instr" 2>/dev/null && [ -s "$instr" ]; then
     extra+=(--instructions-file "$instr")
   else
-    echo "asco: pas de persona pour $1, fil Codex sans instructions d'équipe" >&2
+    echo "asgox: pas de persona pour $1, fil Codex sans instructions d'équipe" >&2
   fi
   sandbox=$("$teams" codex-sandbox "$1")
   [ -n "$sandbox" ] && extra+=(--sandbox "$sandbox")
@@ -268,16 +268,16 @@ ASCO_AIDE
   rc=$?
   rm -f "$instr"
   if [ $rc -ne 0 ]; then
-    echo "asco: échec de la création du fil $title" >&2
+    echo "asgox: échec de la création du fil $title" >&2
     return $rc
   fi
   tid=$(printf '%s' "$out" | python3 -c 'import sys, json; print(json.load(sys.stdin)["threadId"])' 2>/dev/null)
-  echo "asco: fil Codex « $title »${agent:+, agent $agent}${sandbox:+, bac à sable $sandbox}"
+  echo "asgox: fil Codex « $title »${agent:+, agent $agent}${sandbox:+, bac à sable $sandbox}"
   echo "threadId: $tid"
   # asgo-notify (--tool codex): PUSH the thread handle to the configured recipient.
   # Backgrounded and fail-silent: never breaks or delays the launch.
   if [ -n "$tid" ] && command -v asgo-notify >/dev/null 2>&1; then
-    ( asgo-notify --session "$title" --team "$1" --agent codex --cwd "$dir" --source asco --tool codex --thread-id "$tid" >/dev/null 2>&1 & )
+    ( asgo-notify --session "$title" --team "$1" --agent codex --cwd "$dir" --source asgox --tool codex --thread-id "$tid" >/dev/null 2>&1 & )
   fi
   # Same as asgo: a tmux session named after the thread, on the team, where the
   # Codex terminal joins that thread through Codex's shared background server
@@ -286,37 +286,36 @@ ASCO_AIDE
   if [ -n "$tid" ]; then
     MIADI_TEAMS_FILE=~/.config/assembly/teams.json \
       mct new "$1" "$title" --cwd "$dir" --launch "codex resume $tid" --no-name -d ${attach:+-a} \
-      || echo "asco: le fil existe, mais pas sa session tmux $title" >&2
+      || echo "asgox: le fil existe, mais pas sa session tmux $title" >&2
   fi
   return 0
 }
 
-# ashe <A1-A5> <short-name> [-a|--dry-run]: start a Hermes-native Assembly
+# asgoh <A1-A5> <short-name> [-a|--dry-run]: start a Hermes-native Assembly
 # seat. It intentionally does not install a Claude agent or reuse a Codex
 # thread: the default Hermes profile stays native and receives the selected
 # Assembly persona only as a process-scoped system prompt.
-ashe() {
+asgoh() {
   local team="${1:-}" agent dir short session persona source source_q tmux_target_q model="" model_q toolsets="" toolsets_q launch rc word dry=0 attach=""
   local teams="$ASSEMBLY_TEAMS_HOME/bin/asgo-teams"
   local -a mct_args=()
   case "${1:-}" in
     -h|--help|"")
-      cat <<'ASHE_AIDE'
-ashe (alias asgoh) : ouvre un siège Hermes natif pour une équipe.
-       Famille : asgo = Claude, asgox/asco = Codex (X), asgoh/ashe = Hermes (H).
+      cat <<'ASGOH_AIDE'
+asgoh : ouvre un siège Hermes natif pour une équipe.
+        Famille : asgo = Claude, asgox = Codex (X), asgoh = Hermes (H).
 
 UTILISATION
-  ashe <équipe> <nom-court> [-a] [--dry-run]
   asgoh <équipe> <nom-court> [-a] [--dry-run]
 
-Le titre devient <équipe>H-<nom-court>. ASHE garde le profil Hermes par
+Le titre devient <équipe>H-<nom-court>. asgoh garde le profil Hermes par
 défaut, charge la persona de l'équipe pour ce seul siège, et n'emploie jamais
 les identifiants, les options Remote Control ou les agents de Claude.
-ASHE_AIDE
+ASGOH_AIDE
       return 0 ;;
   esac
   if ! agent=$("$teams" agent "$team") || ! dir=$("$teams" home "$team"); then
-    echo "ashe: $("$teams" choices en)" >&2
+    echo "asgoh: $("$teams" choices en)" >&2
     return 2
   fi
   short="${2:-}"
@@ -326,7 +325,7 @@ ASHE_AIDE
     short=${short:${#team}+1}
   fi
   if [ -z "$short" ]; then
-    echo "ashe: il faut un nom court (ashe <équipe> <nom-court>)" >&2
+    echo "asgoh: il faut un nom court (asgoh <équipe> <nom-court>)" >&2
     return 2
   fi
   shift 2
@@ -337,16 +336,16 @@ ASHE_AIDE
       --dry-run) dry=1; shift ;;
       --model|--toolsets)
         if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
-          echo "ashe: $word exige une valeur" >&2
+          echo "asgoh: $word exige une valeur" >&2
           return 2
         fi
         if [ "$word" = "--model" ]; then model=$2; else toolsets=$2; fi
         shift 2 ;;
-      *) echo "ashe: option inconnue: $word" >&2; return 2 ;;
+      *) echo "asgoh: option inconnue: $word" >&2; return 2 ;;
     esac
   done
   if ! persona=$("$ASSEMBLY_TEAMS_HOME/bin/asgo-agents" body "$agent") || [ -z "$persona" ]; then
-    echo "ashe: pas de persona pour $team" >&2
+    echo "asgoh: pas de persona pour $team" >&2
     return 3
   fi
   session="$team"H-"$short"
@@ -363,7 +362,7 @@ ASHE_AIDE
     # Names joined by commas, so the launch line carries them as written:
     # printf %q would escape each comma (terminal\,file).
     if [[ ! $toolsets =~ ^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$ ]]; then
-      echo "ashe: --toolsets attend des noms séparés par des virgules: $toolsets" >&2
+      echo "asgoh: --toolsets attend des noms séparés par des virgules: $toolsets" >&2
       return 2
     fi
     launch+=" --toolsets $toolsets"
@@ -374,24 +373,22 @@ ASHE_AIDE
   [ -n "$attach" ] && mct_args+=(-a)
   mct_args+=(--env "HERMES_EPHEMERAL_SYSTEM_PROMPT=$persona")
   [ "$dry" -eq 1 ] && mct_args+=(--dry-run)
-  # The rendered table, as asgo and asco give mct: folders written in full.
+  # The rendered table, as asgo and asgox give mct: folders written in full.
   MIADI_TEAMS_FILE=~/.config/assembly/teams.json mct "${mct_args[@]}"
   rc=$?
   if [ $rc -eq 0 ] && [ $dry -eq 0 ] && command -v asgo-notify >/dev/null 2>&1; then
     ( asgo-notify --session "$session" --team "$team" --agent "$agent" --cwd "$dir" \
-        --source ashe --tool hermes --hermes-session-source "$source" >/dev/null 2>&1 & )
+        --source asgoh --tool hermes --hermes-session-source "$source" >/dev/null 2>&1 & )
   fi
   return $rc
 }
 
-# The one-family spellings (Gérico, 2026-12-10): asgo is Claude, asgox is
-# Codex and asgoh is Hermes, matching the X and H in session titles.
-# asco and ashe keep working; these only delegate, arguments and failures
-# included, so the three engines keep their own interfaces.
-asgox() { asco "$@"; }
-asgoh() { ashe "$@"; }
+# The names until 2026-12-18 (D10). They still work: one line on stderr says the
+# new name, and arguments, output and exit code stay those of the new command.
+asco() { echo "asco s'appelle maintenant asgox : je le lance." >&2; asgox "$@"; }
+ashe() { echo "ashe s'appelle maintenant asgoh : je le lance." >&2; asgoh "$@"; }
 
-# _assembly_draft_args <asgo|asco> <draft name> [team] [-d]: read a draft's words.
+# _assembly_draft_args <asgo|asgox> <draft name> [team] [-d]: read a draft's words.
 _assembly_draft_args() {
   local wrapper=$1 draft=$2 detach=0 team="" word
   shift 2
@@ -409,7 +406,7 @@ _assembly_draft_args() {
   _assembly_draft "$wrapper" "$draft" "$detach" "$team"
 }
 
-# asdraft [team] [-d]: prepare an asgo line without sending it (asxdraft: an asco line).
+# asdraft [team] [-d]: prepare an asgo line without sending it (asxdraft: an asgox line).
 # Named after mctdraft (scripts/fn_miadi.sh of the Miadi project, see README).
 asdraft() {
   case "${1:-}" in
@@ -444,16 +441,16 @@ asxdraft() {
   case "${1:-}" in
     -h|--help)
       cat <<'ASXDRAFT_AIDE'
-asxdraft : prépare une ligne asco (un fil Codex) sans la lancer.
+asxdraft : prépare une ligne asgox (un fil Codex) sans la lancer.
 
 UTILISATION
   asxdraft [<équipe>] [-d]
 
-  Ouvre une session tmux à elle et y tape le début d'une ligne asco, avec
+  Ouvre une session tmux à elle et y tape le début d'une ligne asgox, avec
   « -<minute> » après le curseur, sans Entrée :
-    asxdraft A1  tape « asco A1 » : écris le nom court, la ligne devient
-                 asco A1 sujet-<minute> et le fil A1X-sujet-<minute>.
-    asxdraft     tape « asco A » : écris le chiffre de l'équipe, un espace
+    asxdraft A1  tape « asgox A1 » : écris le nom court, la ligne devient
+                 asgox A1 sujet-<minute> et le fil A1X-sujet-<minute>.
+    asxdraft     tape « asgox A » : écris le chiffre de l'équipe, un espace
                  et le nom court.
   Entrée crée le fil Codex. Jusque-là, tide garde la ligne, même après
   un redémarrage (tide drafts list).
@@ -463,5 +460,5 @@ UTILISATION
 ASXDRAFT_AIDE
       return 0 ;;
   esac
-  _assembly_draft_args asco asxdraft "$@"
+  _assembly_draft_args asgox asxdraft "$@"
 }

@@ -7,7 +7,7 @@ teams/teams.example.json; bin/assembly-install seeds the personal table from
 it when it is missing and never overwrites it, so no one's folders are
 committed. Each team's words are its section of the README.md beside the
 table, "## <id> · <name>", whose "- **Desired outcome:**" line mct shows in
-`mct list`. asgo, asco and asgo-watch ask this command instead of keeping
+`mct list`. asgo, asgox and asgo-watch ask this command instead of keeping
 their own copy.
 
   asgo-teams ids                 one id per line
