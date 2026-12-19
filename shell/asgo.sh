@@ -275,10 +275,9 @@ ASGOX_AIDE
   echo "asgox: fil Codex « $title »${agent:+, agent $agent}${sandbox:+, bac à sable $sandbox}"
   echo "threadId: $tid"
   # asgo-notify (--tool codex): PUSH the thread handle to the configured recipient.
-  # The source stays asco until the receiver reads asgox (M5, D10).
   # Backgrounded and fail-silent: never breaks or delays the launch.
   if [ -n "$tid" ] && command -v asgo-notify >/dev/null 2>&1; then
-    ( asgo-notify --session "$title" --team "$1" --agent codex --cwd "$dir" --source asco --tool codex --thread-id "$tid" >/dev/null 2>&1 & )
+    ( asgo-notify --session "$title" --team "$1" --agent codex --cwd "$dir" --source asgox --tool codex --thread-id "$tid" >/dev/null 2>&1 & )
   fi
   # Same as asgo: a tmux session named after the thread, on the team, where the
   # Codex terminal joins that thread through Codex's shared background server
@@ -377,10 +376,9 @@ ASGOH_AIDE
   # The rendered table, as asgo and asgox give mct: folders written in full.
   MIADI_TEAMS_FILE=~/.config/assembly/teams.json mct "${mct_args[@]}"
   rc=$?
-  # The source stays ashe until the receiver reads asgoh (M5, D10).
   if [ $rc -eq 0 ] && [ $dry -eq 0 ] && command -v asgo-notify >/dev/null 2>&1; then
     ( asgo-notify --session "$session" --team "$team" --agent "$agent" --cwd "$dir" \
-        --source ashe --tool hermes --hermes-session-source "$source" >/dev/null 2>&1 & )
+        --source asgoh --tool hermes --hermes-session-source "$source" >/dev/null 2>&1 & )
   fi
   return $rc
 }

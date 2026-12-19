@@ -40,7 +40,7 @@ else
   ok "asgoh has no Claude-only flags"
 fi
 settle
-grep -Fq -- '--tool hermes' "$bells" && grep -Fq -- '--hermes-session-source asgo-hermes:A2H-forest-check' "$bells" \
+grep -Fq -- '--source asgoh --tool hermes' "$bells" && grep -Fq -- '--hermes-session-source asgo-hermes:A2H-forest-check' "$bells" \
   && ok "asgoh records truthful Hermes metadata" || bad "asgoh Hermes notification"
 
   # A manifest can reduce the native Hermes surface for this one seat.
@@ -63,7 +63,7 @@ has_arg --remote && grep -Fqx -- 'claude --agent salix' "$calls" && ok "asgo rem
 
 # The real registry accepts Hermes only under its own truthful metadata keys.
 "$here/bin/asgo-notify" --session A2H-reg --team A2 --agent salix --cwd "$HOME" \
-  --source ashe --tool hermes --hermes-session-source asgo-hermes:A2H-reg \
+  --source asgoh --tool hermes --hermes-session-source asgo-hermes:A2H-reg \
   --hermes-session-id hermes-123 --registry-only
 python3 -c '
 import json, sys
@@ -77,6 +77,14 @@ assert "claude_session_id" not in row, row
 assert "thread_id" not in row, row
 ' "$HOME/.miadi/session-registry.jsonl" \
   && ok "asgo-notify records truthful Hermes metadata" || bad "Hermes registry payload"
+
+# The birth mail says the command's name. mail is a stand-in: nothing leaves.
+mkdir -p "$tmp/fake" && printf '#!/bin/sh\ncat >/dev/null; echo "$2" >> "%s/subjects"\n' "$tmp" > "$tmp/fake/mail" && cp "$tmp/fake/mail" "$tmp/fake/msmtp" && chmod +x "$tmp/fake/"*
+echo ASSEMBLY_NOTIFY_TO=sugi@example.test >> "$ASSEMBLY_TEAMS_CONFIG"; touch "$HOME/.msmtprc"
+PATH="$tmp/fake:$PATH" "$here/bin/asgo-notify" --session A2X-m5 --tool codex --thread-id t-5
+PATH="$tmp/fake:$PATH" "$here/bin/asgo-notify" --session A2H-m5 --tool hermes --hermes-session-source asgo-hermes:A2H-m5
+PATH="$tmp/fake:$PATH" "$here/bin/asgo-notify" --session A2-m5
+[ "$(paste -sd ' ' "$tmp/subjects")" = "[asgox] A2X-m5 [asgoh] A2H-m5 [asgo] A2-m5" ] && ok "the birth mail says [asgo], [asgox] or [asgoh]" || { bad "birth mail subjects"; cat "$tmp/subjects"; }
 
 # A watcher must preserve the explicit runner marker instead of treating a
 # Hermes seat as an implicit Claude session.

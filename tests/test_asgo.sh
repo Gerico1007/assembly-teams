@@ -67,7 +67,7 @@ grep -q -- "--sandbox read-only --prompt hello" "$calls" && ok "asgox A3: read-o
 : > "$calls"
 asgox A1 short1 >/dev/null 2>&1; settle
 grep -q -- "--instructions-file " "$calls" && ! grep -q -- "--sandbox" "$calls" && ok "asgox A1: persona, no sandbox override" || { bad "asgox A1"; cat "$calls"; }
-grep -q -- "--tool codex --thread-id t-1" "$bells" && ok "asgox rings the bell with the thread id" || bad "asgox: no bell"
+grep -q -- "--source asgox --tool codex --thread-id t-1" "$bells" && ok "asgox rings the bell with the thread id" || bad "asgox: no bell"
 grep -q -- "^mct new A1 A1X-short1 --cwd $("$teams" home A1) --launch codex resume t-1 --no-name -d$" "$calls" && ok "asgox opens tmux session A1X-short1 on A1 with codex resume of the thread" || { bad "asgox tmux"; cat "$calls"; }
 : > "$calls"
 asgox A5 talk "hello" -a >/dev/null 2>&1; settle

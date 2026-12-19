@@ -260,8 +260,6 @@ itself and refuses another one, and `asgo-watch` sends kept work mails again.
 
 Not yet:
 
-- The birth mail still says `[asco]` or `[ashe]`, and the registry `source`
-  `asco` or `ashe`, until the receiver reads the new names.
 - `shell/asgo.sh` still calls the `mct` found on `PATH`, not the pinned copy (S4).
 - The launchers do not pass a manifest's MCP config to Claude Code or Codex:
   `assembly-launch --plan` prints it with `"mcp_wired": false`.
