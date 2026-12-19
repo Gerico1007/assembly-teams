@@ -5,8 +5,8 @@ adds a dated entry below, with the test session that proved it.
 
 | dependency | version | how it is held |
 |---|---|---|
-| mct, `@miadi/chronicle-tui` | 0.28.0 (published 2026-11-25) | exact in `package.json`, tree in `package-lock.json` |
-| Codex CLI and its app-server daemon | codex-cli 0.172.0 | not pinned: the Codex installer selects its release itself |
+| mct, `@miadi/chronicle-tui` | 0.28.1 | exact in `package.json`, tree in `package-lock.json` |
+| Codex CLI and its app-server daemon | codex-cli 0.179.0 | not pinned: the Codex installer selects its release itself |
 | Node | v24.15.0 | system |
 | Python | 3.13.5 | system |
 | tmux | 3.7c | system |
@@ -71,3 +71,14 @@ By ♠️ Nyro (session `A4-chimera-queue-incident-261204`) on eury. The base of
 - The MCP bridge: `asgo-hermes-mcp --tools web_search,skills_list` answered `initialize` and listed `skills_list` alone. Hermes skips `web_search` and `web_extract` on this host: no web backend (Firecrawl) is configured. `skill_view` and `skills_list` register.
 - `assembly-install` on eury: the table written from `asgo-teams render` (old one kept as `teams.json.bak-2612041223`), `asgo-watch` and `asco-launch` in `~/.local/bin` replaced by links (the copies of 2026-11-28 kept as `.bak-2612041223`), `assembly-manifest`, `assembly-launch`, `asgo-hermes-mcp` linked, the seat skill copied. `asgo-agents check`: same for the five. A second run changed nothing.
 
+## 2026-12-19, the npm package asgo 0.1.0, before its publication
+
+By 🌳 Salix (session `A2-asgo-execution-d6d9-261219`) on eury. The tarball was packed from this repo, installed in a folder of its own with `npm install --ignore-scripts`, and its three commands opened one real session each. Claude Code 2.1.353, codex-cli 0.179.0, Hermes Agent v0.14.0, mct 0.28.1 from the package.
+
+- `asgo A2 essai-paquet-asgo-261219 "…"` opened `A2-essai-paquet-asgo-261219`, agent salix, with its first message pasted. `asgox` opened the thread and the tmux session `A2X-essai-paquet-asgo-261219`. `asgoh` opened the seat `A2H-essai-paquet-asgo-261219` with the `assembly-hermes-seat` skill. Exit 0 for the three.
+- The registry gained three lines, `source` `asgo`, `asgox` and `asgoh`. The three birth mails left (`email sent`), outbox empty.
+- Each seat ran `email-notify … --dry-run` without `--session`, and each answered its own name (D11 on the three engines). `asgoh` takes no first message, so the request was typed in its session.
+- The three agents were then exited and their tmux sessions closed.
+- Suites: 10 files, 199 checks, none failing, and 12 of 12 for `questions-reponses`.
+- `asgo … --dry-run` still writes the rendered agent to `~/.claude/agents/`. A dry run from another copy of this repo therefore changes the installed agent until the next launch from the first copy.
+- On a home that never had ASGO, the commands stop (exit 2) and name `bin/assembly-install`, which the package holds without exposing it as a command: `node_modules/asgo/bin/assembly-install`. It then seeds the table, and the values of `config.example` are still to be filled in.
