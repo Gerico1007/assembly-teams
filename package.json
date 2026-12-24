@@ -1,6 +1,6 @@
 {
   "name": "@gmusicassembly/asgo",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Start a team's agent seat in tmux: asgo (Claude), asgox (Codex), asgoh (Hermes). Built on mct (@miadi/chronicle-tui).",
   "license": "MIT",
   "type": "module",

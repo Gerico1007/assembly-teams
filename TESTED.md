@@ -97,3 +97,16 @@ By 🌳 Salix (session `A2-asgo-corriger-publier-261219`) on eury, from `c5051e2
 ## 2026-12-19, the package is named @gmusicassembly/asgo
 
 npm refused the name `asgo` at publication (403, too similar to `asap`, `astro`, `args` and others), so the package carries the Assembly's scope, chosen by Gerico1007. Only the name, the README's install line and this entry changed since the real sessions above: the commands stay `asgo`, `asgox`, `asgoh` and `assembly-install`.
+
+## 2026-12-24, the package 0.1.1: JamAI's `jamai_stems`, and eury's migration prepared
+
+By 🌳 Salix (session `A2-asgo-migration-tide-261224`) on eury, from this branch. mct 0.28.1 (the pin), node 24.
+
+- Why 0.1.1: on eury, `agents/jamai.md` of the checkout in use (branch `1-ashe-manifest-foundation`, 19 commits behind `main`) granted `mcp__jamai__jamai_stems`, never committed. Every other uncommitted edit there was already on `main`. jamai-core's MCP serves `jamai_stems` (its CHANGELOG, `mcp/jamai-mcp`), so 0.1.0 would take that tool away from the next A1 seat. 0.1.1 adds it to the template.
+- Suites: 10 files, 206 checks, none failing (after `npm ci`).
+- `npm pack` of the branch, then `npm install -g --prefix <scratch>` of that tarball: four commands, `@miadi/chronicle-tui` 0.28.1 under it.
+- `asgo-agents check` from the installed package, against eury's `~/.claude/agents/`: aureon, nyro, salix, synth the same. jamai and populus differ only by what `main` added since eury's checkout (JamAI's composition folders and `{{LEAD}}` in its brief rule, Populus's film workspace and two sessions). The rendered jamai holds `jamai_stems` once.
+- `assembly-install --dry-run` from the package: the table and the words kept, 8 links of `~/.local/bin` moved to the package with a `.bak-<stamp>` beside each, `asgo-trace` added as a ninth, the two Hermes skills the same.
+- `asgo A2 essai-paquet-011 --dry-run` and `asgoh A2 essai-paquet-011 --dry-run` printed their plan (exit 0). No tmux session was made.
+- Still known, not corrected: `asgox` has no `--dry-run`. This time `asco-launch` refused `--prompt --dry-run` (exit 2) and no thread was made (`asco-launch --list-threads`: none).
+- Not done: the npm publication (`npm whoami`: 401 on this account) and the switch on eury, which waits for the published 0.1.1 (`docs/MIGRATION-EURY.md`).
