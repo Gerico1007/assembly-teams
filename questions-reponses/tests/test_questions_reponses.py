@@ -325,14 +325,15 @@ class ReveilParTide(Circuit):
         n = self.reveils()[0]
         self.assertEqual((n["tache"], n["rouverte"], n["etat"], n["session_id"]), ("job42", True, "resume", "sid-1234"))
 
-    def test_session_vivante_seulement_la_reponse(self):
+    def test_session_vivante_laissee_au_relais_de_sugi(self):
         self.env["FAUX_TIDE_ETAT"] = "running"
         _, cle = self.publier()
         self.demarrer()
         self.envoyer(cle)
         self.attendre_courriels(1)
-        self.assertEqual([c["args"][:2] for c in self.appels()], [["agents", "open"], ["schedule", "add"]])
-        self.assertEqual(self.reveils()[0]["rouverte"], False)
+        self.assertEqual([c["args"][:2] for c in self.appels()], [["agents", "open"]])
+        n = self.reveils()[0]
+        self.assertEqual((n["etat"], n["rouverte"], n["tache"], n.get("erreur")), ("running", False, None, None))
 
     def test_refus_ou_fil_inconnu_noté_et_courriel_parti(self):
         self.env["FAUX_TIDE_ETAT"] = "refused"

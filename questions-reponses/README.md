@@ -79,9 +79,12 @@ de Sugi ne trouve plus personne à qui parler. Avec `QR_REVEIL=tide`, chaque nou
 
 1. cherche l'identifiant de la session du fil dans le registre d'asgo (`~/.miadi/session-registry.jsonl`, la
    dernière ligne qui nomme ce fil : `claude_session_id`, ou `thread_id` pour Codex) ;
-2. demande à tide s'il faut la rouvrir : `tide agents open <id>` ; si oui, `tide agents open <id> --run` la
-   rouvre sous son nom, avec la commande qui l'avait lancée (son nom de contrôle à distance compris) ;
-3. donne la réponse à lire : `tide schedule add --session <fil>`, le chemin que tide prévoit pour une consigne
+2. demande à tide s'il faut la rouvrir : `tide agents open <id>`. Si elle tourne, rien de plus : le relais de
+   Sugi la joint déjà. Sinon `tide agents open <id> --run` la rouvre sous son nom, avec la commande qui l'avait
+   lancée (son nom de contrôle à distance compris). tide ne le fait qu'en mode contrôleur (`tide mode
+   controller`), qu'une personne seule peut activer, dans son propre terminal ; en mode observateur, le refus de
+   tide est noté et le courriel part ;
+3. donne la réponse à lire à la session rouverte : `tide schedule add --session <fil>`, le chemin que tide prévoit pour une consigne
    de personne. La ligne tapée nomme le plan, la question, qui a répondu et la commande pour lire la réponse.
    Le texte de la réponse n'y est jamais : il vient du web ;
 4. écrit ce qui s'est passé dans `~/.local/state/questions-reponses/<plan>/reveils.jsonl`, puis envoie le

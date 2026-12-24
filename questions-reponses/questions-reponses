@@ -429,9 +429,11 @@ def noter_reveil(r, note):
 
 
 def reveiller(r, attente=None):
-    """Rouvre la session du fil si elle ne tourne pas, puis lui fait lire la réponse. Une fois par réponse.
+    """Rouvre la session du fil si tide l'a fermée, puis lui fait lire la réponse. Une fois par réponse.
+    Une session qui tourne n'est pas touchée : le relais de Sugi la joint déjà.
     Rend la note écrite dans reveils.jsonl, ou None quand la réponse a déjà été donnée à la session."""
-    if any(n.get("reponse") == r["id"] and n.get("tache") for n in lire_jsonl(ETAT / r["plan"] / "reveils.jsonl")):
+    if any(n.get("reponse") == r["id"] and (n.get("tache") or n.get("etat") == "running")
+           for n in lire_jsonl(ETAT / r["plan"] / "reveils.jsonl")):
         return None
     if attente is None:
         attente = float(os.environ.get("QR_REVEIL_ATTENTE") or 90)
@@ -453,7 +455,10 @@ def reveiller(r, attente=None):
             if p.returncode or fait is None:
                 raise Reveil("tide n'a pas rouvert la session : " + sortie(p))
             plan, note["rouverte"] = fait, True
-        elif note["etat"] != "running":
+        elif note["etat"] == "running":
+            # Elle tourne : le chemin de Sugi la joint déjà (ASGO-FLOW S7). Rien à taper ici.
+            return noter_reveil(r, note)
+        else:
             raise Reveil("tide ne rouvre pas la session : " + str(plan.get("reason") or sortie(p))[:300])
         session = note["session_tmux"] = plan.get("tmux_session") or r["fil"]
         pane = plan.get("pane_id") or ""
@@ -766,7 +771,7 @@ def cmd_reveiller(a):
         print("déjà donnée à la session du fil %s" % r["fil"])
         return 0
     print(json.dumps(note, ensure_ascii=False))
-    return 0 if note.get("tache") else 1
+    return 0 if note.get("tache") or note.get("etat") == "running" else 1
 
 
 def cmd_lien(a):
