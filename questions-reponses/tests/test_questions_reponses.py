@@ -273,7 +273,8 @@ with open(os.environ["FAUX_TIDE_JOURNAL"], "a") as fh:
 etat = os.environ.get("FAUX_TIDE_ETAT", "resume")
 if a[:2] == ["agents", "open"]:
     if "--run" in a:
-        print(json.dumps({"state": "running", "tmux_session": "A2-qui-demande", "pane_id": "%9"}))
+        print(json.dumps({"state": "resume", "executed": True, "tmux_session": "A2-qui-demande", "pane_id": "%9",
+                          "came_back": os.environ.get("FAUX_TIDE_RETOUR", "running"), "exit_screen": "Error: x"}))
     elif etat == "refused":
         print(json.dumps({"state": "refused", "reason": "its folder is gone"})); sys.exit(4)
     else:
@@ -324,6 +325,18 @@ class ReveilParTide(Circuit):
         self.assertIn("questions-reponses reponses essai --id Q1-", appels[2]["entree"])
         n = self.reveils()[0]
         self.assertEqual((n["tache"], n["rouverte"], n["etat"], n["session_id"]), ("job42", True, "resume", "sid-1234"))
+        self.assertEqual(n["revenue"], "running")
+
+    def test_session_rouverte_qui_s_arrete_aussitot(self):
+        self.env["FAUX_TIDE_RETOUR"] = "exited"
+        _, cle = self.publier()
+        self.demarrer()
+        self.envoyer(cle)
+        self.attendre_courriels(1)
+        self.assertEqual([c["args"][:2] for c in self.appels()], [["agents", "open"]] * 2)
+        n = self.reveils()[0]
+        self.assertEqual((n["tache"], n["revenue"]), (None, "exited"))
+        self.assertIn("arrêtée aussitôt", n["erreur"])
 
     def test_session_vivante_laissee_au_relais_de_sugi(self):
         self.env["FAUX_TIDE_ETAT"] = "running"

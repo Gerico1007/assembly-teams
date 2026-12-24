@@ -455,6 +455,10 @@ def reveiller(r, attente=None):
             if p.returncode or fait is None:
                 raise Reveil("tide n'a pas rouvert la session : " + sortie(p))
             plan, note["rouverte"] = fait, True
+            note["revenue"] = fait.get("came_back")       # running, exited ou unconfirmed (tide)
+            if note["revenue"] == "exited":
+                raise Reveil("la session rouverte s'est arrêtée aussitôt : "
+                             + str(fait.get("exit_screen") or "")[-300:])
         elif note["etat"] == "running":
             # Elle tourne : le chemin de Sugi la joint déjà (ASGO-FLOW S7). Rien à taper ici.
             return noter_reveil(r, note)
