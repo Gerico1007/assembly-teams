@@ -29,6 +29,15 @@ relayeur's session.
   asgo-studio envoyer <session> <rôle>       pass a request (stdin) to a studio session
                                              with `tide message`, and write it in the
                                              studio's journal
+  asgo-studio tilia <session> [<rôle>=<id du fil Muse> …]
+                                             put the studio's side threads in the Fil
+                                             app on Tilia (~/tilia/fils.json, through
+                                             tilia-fils): relayeur=<id> and one
+                                             <rôle>=<id> per seat. Only Sugi knows the
+                                             Muse ids, so Sugi runs it once she has
+                                             opened the threads. With no pair, it says
+                                             whether Tilia is plugged and which threads
+                                             Fil has (Gérico, 2026-12-26 01:37)
 
 Where things are:
   the responsibilities   the team's "studio" list in ~/.config/assembly/teams.json
@@ -68,6 +77,11 @@ TABLE = os.environ.get("ASSEMBLY_TEAMS_TABLE") or os.path.expanduser(
     "~/.config/assembly/teams.json")
 NOTIFY = os.path.join(HOME_REPO, "bin", "asgo-notify")
 REGISTRY = os.path.expanduser("~/.miadi/session-registry.jsonl")
+# Tilia's Fil app (Gerico1007/tilia): it lists ~/tilia/fils.json, served by tilia-eury on
+# 8919, which reaches Tilia through `adb reverse` on the USB cable. tilia-fils writes it.
+TILIA_DIR = os.environ.get("TILIA_DIR") or os.path.expanduser("~/tilia")
+TILIA_FILS = shutil.which("tilia-fils") or os.path.expanduser("~/.local/bin/tilia-fils")
+TILIA_PORT = 8919
 AGENTS = os.path.join(HOME_REPO, "bin", "asgo-agents")
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 # jamai-cast's own places (jamai-core broadcast/jamai-cast): the TV's style sheet,
@@ -234,6 +248,37 @@ def sonner(payload, attente=5.0):
     return registered(payload["session"])
 
 
+def fils_tilia():
+    """{session: Muse thread id} of the Fil list on eury (~/tilia/fils.json)."""
+    try:
+        with open(os.path.join(TILIA_DIR, "fils.json")) as fh:
+            data = json.load(fh)
+        return {f["session"]: f.get("thread_id") for f in data.get("fils", [])
+                if isinstance(f, dict) and f.get("session")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def tilia_branchee():
+    """(True, text) when Tilia is on the cable with tilia-eury's port carried to it: the
+    Fil list refreshes only then. tilia-eury puts the port back every 20 s by itself."""
+    adb = shutil.which("adb")
+    if not adb:
+        return False, "adb absent sur eury"
+    try:
+        etat = subprocess.run([adb, "get-state"], capture_output=True, text=True,
+                              timeout=5).stdout.strip()
+        if etat != "device":
+            return False, "Tilia n'est pas branchée (adb : %s)" % (etat or "aucun appareil")
+        rev = subprocess.run([adb, "reverse", "--list"], capture_output=True, text=True,
+                             timeout=5).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, "adb ne répond pas (%s)" % exc
+    if "tcp:%d tcp:%d" % (TILIA_PORT, TILIA_PORT) not in rev:
+        return False, "Tilia est branchée, le port %d pas encore (tilia-eury le remet en 20 s)" % TILIA_PORT
+    return True, "Tilia branchée, port %d porté" % TILIA_PORT
+
+
 def primer(team, session, role, folder, shelf, chanson=None):
     return (
         "Tu es %(emoji)s %(nom)s, une session du studio %(parent)s (🎹 A7) de Gérico, "
@@ -246,7 +291,9 @@ def primer(team, session, role, folder, shelf, chanson=None):
         "vérifié, envoie aussi email-notify --type done --agent %(agent)s (skill "
         "email-notify), il arrive dans ce fil tout seul, par ton nom de session. Le fil "
         "principal, « %(fil_parent)s », reste celui du relayeur : c'est lui qui parle à "
-        "Gérico, et tes questions pour Gérico passent par lui. "
+        "Gérico, et tes questions pour Gérico passent par lui. Ton fil apparaît aussi "
+        "dans l'app Fil de Tilia, quand Sugi l'y inscrit (asgo-studio tilia) : tu "
+        "n'écris jamais dans ~/tilia/fils.json. "
         "%(chanson)s%(appareils)s%(tele)s"
         "Tu ne pousses, ne publies et ne dépenses rien sans le mot de Gérico. "
         "Maintenant : lis %(studio)s/studio.json, %(premier)s"
@@ -361,6 +408,17 @@ def cmd_roles(args):
 CHANSON_OPTIONS = ("chanson", "titre", "tonalite", "tempo", "sources")
 
 
+def dire_tilia(session, roles):
+    """The launch's « connecter Tilia » step (Gérico's word, 2026-12-26 01:37): whether
+    Tilia is plugged, and the one call that puts the studio's threads in Fil once Sugi
+    has opened them and knows their Muse ids."""
+    ok, etat = tilia_branchee()
+    print("tilia : %s%s" % (etat, "" if ok else " · demande à Gérico de brancher Tilia "
+                            "sur eury : les fils du studio s'y ajoutent"))
+    print("tilia : quand Sugi a ouvert les fils, elle les met dans Fil : asgo-studio tilia "
+          "%s relayeur=<id> %s" % (session, " ".join("%s=<id>" % r for r in roles)))
+
+
 def cmd_ouvrir(args):
     dry = "--dry-run" in args
     args = [a for a in args if a != "--dry-run"]
@@ -437,8 +495,10 @@ def cmd_ouvrir(args):
         entry["etat"] = "ouverte" if rc == 0 else "échec (mct %d)" % rc
         (members if rc == 0 else failed).append(entry)
         print("%s %s : %s, %s" % (r["emoji"], r["nom"], name, entry["etat"]))
+    roles_ids = [r["id"] for r in roles]
     if dry:
         print("dossier du studio : %s (rien n'est créé en essai à blanc)" % sdir)
+        dire_tilia(session, roles_ids)
         return 0
     grappe = {"grappe": session, "equipe": team["id"], "ouvert_le": now(), "dossier": sdir,
               "etagere": shelf, "journal": os.path.join(sdir, "journal.jsonl"),
@@ -450,6 +510,7 @@ def cmd_ouvrir(args):
         fh.write("\n")
     print("grappe %s : %d sessions ouvertes, %d en échec · %s/studio.json" % (
         session, len(members), len(failed), sdir))
+    dire_tilia(session, roles_ids)
     return 1 if failed else 0
 
 
@@ -472,8 +533,16 @@ def cmd_statut(args):
     a = g.get("appareils") or appareils_of(team)
     if a:
         print("appareils  " + " · ".join("%s « %s »" % (k, v) for k, v in sorted(a.items())))
-    print("🔀 Relayeur      %-46s %s · fil « %s »" % (
-        session, "tourne" if tmux_alive(session) else "fermée", fil_of(team, session)))
+    ok, etat = tilia_branchee()
+    dans_fil = fils_tilia()
+    noms = [session] + [m["session"] for m in g["sessions"]]
+    manquent = [n for n in noms if n not in dans_fil]
+    print("tilia    %s · Fil : %d fils du studio sur %d%s" % (
+        etat, len(noms) - len(manquent), len(noms),
+        (" · manquent : " + ", ".join(manquent)) if manquent else ""))
+    print("🔀 Relayeur      %-46s %s · fil « %s »%s" % (
+        session, "tourne" if tmux_alive(session) else "fermée", fil_of(team, session),
+        " · dans Fil" if session in dans_fil else ""))
     by_id = {r["id"]: r for r in roles_of(team)}
     for m in g["sessions"]:
         r = by_id.get(m["role"], {})
@@ -481,7 +550,8 @@ def cmd_statut(args):
             m["emoji"], m["nom"], m["session"],
             "tourne" if tmux_alive(m["session"]) else "fermée",
             "confirmé" if m.get("confirme") else "proposé"))
-        print("   fil « %s »" % (m.get("fil") or fil_of(team, m["session"])))
+        print("   fil « %s »%s" % (m.get("fil") or fil_of(team, m["session"]),
+                                  " · dans Fil" if m["session"] in dans_fil else ""))
         if r.get("role"):
             print("   %s" % r["role"])
     return 0
@@ -560,7 +630,56 @@ def cmd_chanson(args):
     return rc
 
 
-COMMANDS = {"chanson": cmd_chanson, "a-un-studio": cmd_a_un_studio, "options-lancement": cmd_options_lancement,
+def cmd_tilia(args):
+    """Put the studio's side threads in Tilia's Fil list, one tilia-fils call per thread.
+    Only Sugi knows a thread's Muse id: she opens the threads from the launch bells, then
+    gives them here as relayeur=<id> communication=<id> ... in one call."""
+    dry = "--dry-run" in args
+    args = [a for a in args if a != "--dry-run"]
+    if not args:
+        fail("usage : asgo-studio tilia <session> [relayeur=<id> <rôle>=<id> …] [--dry-run]")
+    session, paires = args[0], args[1:]
+    team = team_from_session(session)
+    sdir = studio_dir(team, session)
+    try:
+        with open(os.path.join(sdir, "studio.json")) as fh:
+            g = json.load(fh)
+    except OSError:
+        fail("pas de studio ouvert pour %s (%s/studio.json manque)" % (session, sdir), 1)
+    cible = {"relayeur": (session, "🔀", "Relayeur")}
+    for m in g["sessions"]:
+        cible[m["role"]] = (m["session"], m["emoji"], m["nom"])
+    rc = 0
+    for paire in paires:
+        role, _, thread = paire.partition("=")
+        if role not in cible or not thread:
+            print("%s : attendu <rôle>=<id>, rôles : %s" % (paire, ", ".join(cible)), file=sys.stderr)
+            rc = 2
+            continue
+        nom, emoji, libelle = cible[role]
+        par = "Sugi · %s studio %s · %s %s" % (team.get("glyph", ""), session, emoji, libelle)
+        cmd = [TILIA_FILS, "ajouter", nom, thread, "--par", par]
+        if dry:
+            print("%s %s : %s" % (emoji, libelle, " ".join(cmd[1:4]) + " --par \"%s\"" % par))
+            continue
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        rc = rc or p.returncode
+        with open(os.path.join(sdir, "journal.jsonl"), "a") as fh:
+            fh.write(json.dumps({"le": now(), "de": "asgo-studio tilia", "a": nom, "role": role,
+                                 "texte": "fil Muse %s inscrit dans Fil" % thread,
+                                 "tilia_fils": p.returncode}, ensure_ascii=False) + "\n")
+        print("%s %s : %s" % (emoji, libelle, (p.stdout or p.stderr).strip()))
+    dans_fil = fils_tilia()
+    manquent = [n for n, _, _ in cible.values() if n not in dans_fil]
+    ok, etat = tilia_branchee()
+    print("Fil : %d fils du studio sur %d%s" % (len(cible) - len(manquent), len(cible),
+          (" · manquent : " + ", ".join(manquent)) if manquent else ""))
+    print("%s · %s" % (etat, "touche Rafraîchir dans Fil" if ok else
+                       "branche Tilia pour que Fil relise la liste"))
+    return rc
+
+
+COMMANDS = {"chanson": cmd_chanson, "tilia": cmd_tilia, "a-un-studio": cmd_a_un_studio, "options-lancement": cmd_options_lancement,
             "roles": cmd_roles, "ouvrir": cmd_ouvrir, "statut": cmd_statut,
             "envoyer": cmd_envoyer}
 
