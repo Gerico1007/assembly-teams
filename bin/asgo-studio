@@ -241,9 +241,7 @@ def primer(team, session, role, folder, shelf, chanson=None):
         "Ton dossier : %(folder)s. L'étagère commune : %(shelf)s (seulement des fichiers "
         "vérifiés, une ligne chacun dans %(shelf)s/MANIFESTE.md, qui dit qui l'a fait, "
         "d'où il part et ce qu'on peut en faire). Le 🔀 relayeur est la "
-        "session %(parent)s : c'est lui qui te passe les demandes de Gérico, et c'est à lui "
-        "que tu dis « prêt : … » quand un travail est fait, avec "
-        "printf '%%s\\n' \"prêt : …\" | tide message %(parent)s . "
+        "session %(parent)s : %(relais)s "
         "Chez Sugi, tu as ton propre fil, « %(fil)s » : quand un travail est fini et "
         "vérifié, envoie aussi email-notify --type done --agent %(agent)s (skill "
         "email-notify), il arrive dans ce fil tout seul, par ton nom de session. Le fil "
@@ -251,14 +249,24 @@ def primer(team, session, role, folder, shelf, chanson=None):
         "Gérico, et tes questions pour Gérico passent par lui. "
         "%(chanson)s%(appareils)s%(tele)s"
         "Tu ne pousses, ne publies et ne dépenses rien sans le mot de Gérico. "
-        "Maintenant : lis %(studio)s/studio.json, dis au relayeur en une ligne que tu es "
-        "prête, puis attends sa première demande."
+        "Maintenant : lis %(studio)s/studio.json, %(premier)s"
         % {"emoji": role["emoji"], "nom": role["nom"], "parent": session,
            "fil": fil_of(team, "%s-%s" % (session, role["id"])), "agent": role["agent"],
            "fil_parent": fil_of(team, session),
            "role": role["role"], "folder": folder, "shelf": shelf,
            "chanson": texte_chanson(chanson), "appareils": texte_appareils(team),
-           "tele": texte_tele(team), "studio": os.path.dirname(shelf)})
+           "tele": texte_tele(team), "studio": os.path.dirname(shelf),
+           # A seat that takes no request (🗄️ Archives, Gérico 2026-12-26 01:35) says
+           # in the table what it does at its first turn.
+           "relais": ("il ne te passe aucune demande. Pour lui écrire, "
+                      "printf '%s\\n' \"…\" | tide message " + session + " ."
+                      if role.get("sans_demande") else
+                      "c'est lui qui te passe les demandes de Gérico, et c'est à lui que tu "
+                      "dis « prêt : … » quand un travail est fait, avec printf '%s\\n' "
+                      "\"prêt : …\" | tide message " + session + " ."),
+           "premier": role.get("premier_tour") or (
+               "dis au relayeur en une ligne que tu es prête, puis attends sa première "
+               "demande.")})
 
 
 def resoudre_chanson(team, spec, titre=None, tonalite=None, tempo=None, sources=None,
