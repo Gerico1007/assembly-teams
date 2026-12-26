@@ -14,8 +14,18 @@ relayeur's session.
                                              open the studio of <session>: its folder,
                                              its shelf, its grappe file, and one tmux
                                              session per responsibility
+                                             [--chanson <nom|dossier> --titre T …]
+                                             gives every primer the song
+  asgo-studio chanson <session> <nom|dossier> [--titre T] [--tonalite K]
+                     [--tempo N] [--sources D] [--dry-run]
+                                             name the studio's song: a folder of the
+                                             team's home with its composition.json
+                                             (made by jamai-composition new when it
+                                             has none), written in studio.json and
+                                             sent to every studio session
   asgo-studio statut <session>               the studio of <session>: folder, shelf,
-                                             each session and whether it runs
+                                             song, devices, each session and whether
+                                             it runs
   asgo-studio envoyer <session> <rôle>       pass a request (stdin) to a studio session
                                              with `tide message`, and write it in the
                                              studio's journal
@@ -33,7 +43,11 @@ Where things are:
 
 A studio session runs `claude --agent <agent> --effort <effort>` without Remote
 Control, so it does not show in the lead's conversations. Its first message says
-its responsibility, its folder, the shelf and how to reach the relayeur.
+its responsibility, its folder, the shelf, how to reach the relayeur, the song,
+the house's devices (the team's "appareils" in the table) and the TV rule: what
+the lead reads at the piano is a 1280x720 TV page first, then the printable page,
+and only Communication shows it, proved by the TV server's log line (A4,
+2026-12-26, after the 25 Dec studio showed a Letter page on the TV).
 """
 import json
 import os
@@ -51,6 +65,11 @@ TABLE = os.environ.get("ASSEMBLY_TEAMS_TABLE") or os.path.expanduser(
 NOTIFY = os.path.join(HOME_REPO, "bin", "asgo-notify")
 AGENTS = os.path.join(HOME_REPO, "bin", "asgo-agents")
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
+# jamai-cast's own places (jamai-core broadcast/jamai-cast): the TV's style sheet,
+# and the server log whose line is the only proof that the TV pulled a page.
+SOCLE = os.path.expanduser("~/.local/share/jamai-cast/web/_socle.css")
+HTTPLOG = os.path.join(os.environ.get("JAMAI_CAST_STATE") or os.path.expanduser(
+    "~/.local/state/jamai-cast"), "http.log")
 
 
 def now():
@@ -111,7 +130,67 @@ def find_role(team, which):
         which, team["id"], ", ".join(r["id"] for r in roles_of(team))))
 
 
-def primer(team, session, role, folder, shelf):
+def appareils_of(team):
+    """The house's devices, from the team's "appareils" in the personal table
+    (never in this repo): tele, enceinte_piano, enceinte_cuisine."""
+    return team.get("appareils") or {}
+
+
+def texte_appareils(team):
+    a = appareils_of(team)
+    if not a.get("tele"):
+        return ("Les appareils ne sont pas dans la table (champ « appareils » de A7 dans %s) : "
+                "demande au relayeur leurs noms avant de montrer ou de dire quoi que ce soit. "
+                % TABLE)
+    t = "Les appareils : la télé « %s »" % a["tele"]
+    if a.get("enceinte_piano"):
+        t += ", l'enceinte du piano « %s »" % a["enceinte_piano"]
+    if a.get("enceinte_cuisine"):
+        t += ", celle de la cuisine « %s »" % a["enceinte_cuisine"]
+    t += (". Le studio est au piano : parle sur l'enceinte du piano, sauf si on te dit que "
+          "Gérico est ailleurs. ")
+    return t
+
+
+def texte_tele(team):
+    """The TV rule every seat gets (A4, 2026-12-26). The 25 Dec Orpheus studio showed
+    a Letter page (1275x1650) on the TV: 41 % of its height, chords about 10 px."""
+    tele = appareils_of(team).get("tele") or "<la télé>"
+    exemples = ", ".join(team.get("exemples_tele") or []) or "aucun dans la table"
+    return (
+        "La télé, pour tout le studio : ce que Gérico lit au piano ou à la guitare passe "
+        "d'abord par une page télé, puis par la page imprimable, jamais l'une à la place de "
+        "l'autre. Une page télé est etagere/tele-<sujet>.html : 1280×720 en paysage, sur "
+        "_socle.css (copie %(socle)s à côté d'elle), rien sous 2,4vh, les accords d'au moins "
+        "5vh, rien qui défile, aucune image externe (les diagrammes en SVG dans la page). "
+        "Elle est vérifiée par sa capture à 1280×720, posée à côté sous le même nom en .png : "
+        "google-chrome --headless=new --hide-scrollbars --window-size=1280,720 "
+        "--screenshot=<page>.png file://<page>.html, puis regarde la capture. Chaque doigté "
+        "et chaque note de la page est vérifié contre son accord, basse comprise. Exemples "
+        "qui ont marché le 24 décembre : %(exemples)s. Une page faite pour l'impression "
+        "(PDF, PNG en portrait) ne va jamais sur la télé, même dans un cadre. Seule 🗣️ "
+        "Communication montre (jamai-cast -d \"%(tele)s\" <page.html>) et parle "
+        "(jamai-say) ; la preuve qu'une page est montrée est la ligne du journal du serveur "
+        "(%(log)s) où la télé la tire, jamais la réponse de la commande. "
+        % {"socle": SOCLE, "exemples": exemples, "tele": tele, "log": HTTPLOG})
+
+
+def texte_chanson(chanson):
+    if not chanson:
+        return ("La chanson n'est pas encore nommée : le relayeur te la donnera (« chanson : "
+                "… ») ; d'ici là, chaque demande nomme ses sources. ")
+    t = "La chanson : « %s », dossier %s, carte %s" % (
+        chanson.get("titre") or "?", chanson["dossier"], chanson["carte"])
+    details = [x for x in (chanson.get("tonalite"),
+                           ("%s bpm" % chanson["tempo"]) if chanson.get("tempo") else None) if x]
+    if details:
+        t += " (%s)" % ", ".join(details)
+    if chanson.get("sources"):
+        t += ", ses fichiers d'origine dans %s" % chanson["sources"]
+    return t + ". Lis la carte avant la première demande. "
+
+
+def primer(team, session, role, folder, shelf, chanson=None):
     return (
         "Tu es %(emoji)s %(nom)s, une session du studio %(parent)s (🎹 A7) de Gérico, "
         "ouverte par le plugin studio. Ta responsabilité : %(role)s "
@@ -120,12 +199,80 @@ def primer(team, session, role, folder, shelf):
         "session %(parent)s : c'est lui qui te passe les demandes de Gérico, et c'est à lui "
         "que tu dis « prêt : … » quand un travail est fait, avec "
         "printf '%%s\\n' \"prêt : …\" | tide message %(parent)s . "
+        "%(chanson)s%(appareils)s%(tele)s"
         "Tu ne pousses, ne publies et ne dépenses rien sans le mot de Gérico. "
         "Maintenant : lis %(studio)s/studio.json, dis au relayeur en une ligne que tu es "
         "prête, puis attends sa première demande."
         % {"emoji": role["emoji"], "nom": role["nom"], "parent": session,
            "role": role["role"], "folder": folder, "shelf": shelf,
-           "studio": os.path.dirname(shelf)})
+           "chanson": texte_chanson(chanson), "appareils": texte_appareils(team),
+           "tele": texte_tele(team), "studio": os.path.dirname(shelf)})
+
+
+def resoudre_chanson(team, spec, titre=None, tonalite=None, tempo=None, sources=None,
+                     dry=False):
+    """The song a studio works on: a folder of the team's home (~/compositions-jamai)
+    with its composition.json, the only thing that makes it a composition (the portal
+    and sugi-cast read nothing else). A bare name is a folder of the home. A song with
+    no card gets one from jamai-composition new, which needs a title."""
+    home = os.path.realpath(home_of(team))
+    dossier = os.path.realpath(spec if os.path.isabs(spec) else os.path.join(home, spec))
+    if os.path.dirname(dossier) != home:
+        fail("une chanson vit dans un dossier de %s, pas dans %s : donne un nom, et "
+             "--sources <dossier> pour ses fichiers d'origine" % (home, dossier))
+    if sources and not os.path.isdir(sources):
+        fail("--sources : %s n'existe pas" % sources)
+    carte = os.path.join(dossier, "composition.json")
+    creee = False
+    if not os.path.exists(carte):
+        if not titre:
+            fail("%s n'a pas de composition.json : donne --titre (et --tonalite, --tempo "
+                 "si tu les sais) pour la créer" % dossier)
+        cmd = [shutil.which("jamai-composition") or "jamai-composition", "new", dossier,
+               "--title", titre]
+        if tonalite:
+            cmd += ["--key", tonalite]
+        if tempo:
+            cmd += ["--bpm", str(tempo)]
+        if sources:
+            cmd += ["--notes", "sources : %s" % os.path.realpath(sources)]
+        if dry:
+            print("créerait %s : %s" % (carte, " ".join(cmd)))
+        else:
+            os.makedirs(dossier, exist_ok=True)
+            p = subprocess.run(cmd, capture_output=True, text=True)
+            if p.returncode != 0:
+                fail("jamai-composition new : %s" % (p.stderr or p.stdout).strip(), 1)
+            creee = True
+    lu = {}
+    if os.path.exists(carte):
+        with open(carte) as fh:
+            lu = json.load(fh)
+    verifie = None
+    if os.path.exists(carte):
+        p = subprocess.run([shutil.which("jamai-composition") or "jamai-composition",
+                            "check", dossier], capture_output=True, text=True)
+        verifie = "ok" if p.returncode == 0 else (p.stdout or p.stderr).strip()
+    return {"dossier": dossier, "carte": carte, "titre": lu.get("title") or titre,
+            "tonalite": lu.get("key") or tonalite, "tempo": lu.get("bpm") or tempo,
+            "sources": os.path.realpath(sources) if sources else None,
+            "creee": creee, "check": verifie, "le": now()}
+
+
+def options(args, noms):
+    """--name value pairs out of args; returns (values, the other args)."""
+    vals, rest, i = {}, [], 0
+    while i < len(args):
+        a = args[i]
+        if a.startswith("--") and a[2:] in noms:
+            if i + 1 >= len(args):
+                fail("%s demande une valeur" % a)
+            vals[a[2:]] = args[i + 1]
+            i += 2
+        else:
+            rest.append(a)
+            i += 1
+    return vals, rest
 
 
 def cmd_a_un_studio(args):
@@ -151,11 +298,16 @@ def cmd_roles(args):
     return 0
 
 
+CHANSON_OPTIONS = ("chanson", "titre", "tonalite", "tempo", "sources")
+
+
 def cmd_ouvrir(args):
     dry = "--dry-run" in args
     args = [a for a in args if a != "--dry-run"]
+    opts, args = options(args, CHANSON_OPTIONS)
     if len(args) != 2:
-        fail("usage : asgo-studio ouvrir <équipe> <session> [--dry-run]")
+        fail("usage : asgo-studio ouvrir <équipe> <session> [--chanson <nom|dossier> "
+             "[--titre T] [--tonalite K] [--tempo N] [--sources D]] [--dry-run]")
     team = team_of(args[0])
     if not team or not team.get("studio"):
         fail("pas de studio pour %s" % args[0], 1)
@@ -164,6 +316,12 @@ def cmd_ouvrir(args):
     sdir = studio_dir(team, session)
     shelf = os.path.join(sdir, "etagere")
     members, failed = [], []
+    chanson = None
+    if opts.get("chanson"):
+        chanson = resoudre_chanson(team, opts["chanson"], opts.get("titre"),
+                                   opts.get("tonalite"), opts.get("tempo"),
+                                   opts.get("sources"), dry)
+        print("🎵 chanson : %s" % texte_chanson(chanson).strip())
     if not dry:
         os.makedirs(shelf, exist_ok=True)
         manifest = os.path.join(shelf, "MANIFESTE.md")
@@ -181,7 +339,7 @@ def cmd_ouvrir(args):
         launch = "claude --agent %s" % r["agent"]
         if r.get("effort"):
             launch += " --effort %s" % r["effort"]
-        mct = ["mct", "new", team["id"], name, primer(team, session, r, folder, shelf),
+        mct = ["mct", "new", team["id"], name, primer(team, session, r, folder, shelf, chanson),
                "--cwd", folder, "--launch", launch, "--no-remote", "-d"]
         entry = {"session": name, "role": r["id"], "emoji": r["emoji"], "nom": r["nom"],
                  "agent": r["agent"], "effort": r.get("effort"),
@@ -218,6 +376,7 @@ def cmd_ouvrir(args):
     grappe = {"grappe": session, "equipe": team["id"], "ouvert_le": now(), "dossier": sdir,
               "etagere": shelf, "journal": os.path.join(sdir, "journal.jsonl"),
               "relayeur": {"session": session, "emoji": "🔀", "agent": team.get("agent")},
+              "chanson": chanson, "appareils": appareils_of(team),
               "sessions": members + failed}
     with open(os.path.join(sdir, "studio.json"), "w") as fh:
         json.dump(grappe, fh, ensure_ascii=False, indent=1)
@@ -240,6 +399,12 @@ def cmd_statut(args):
         g = json.load(fh)
     print("🎹 studio %s · grappe %s · ouvert le %s" % (session, g["grappe"], g["ouvert_le"]))
     print("dossier  %s\nétagère  %s\njournal  %s" % (g["dossier"], g["etagere"], g["journal"]))
+    c = g.get("chanson")
+    print("chanson  %s" % (("« %s » · %s · carte %s" % (c.get("titre"), c["dossier"], c.get("check")))
+                           if c else "pas encore nommée (asgo-studio chanson %s <nom>)" % session))
+    a = g.get("appareils") or appareils_of(team)
+    if a:
+        print("appareils  " + " · ".join("%s « %s »" % (k, v) for k, v in sorted(a.items())))
     print("🔀 Relayeur      %-46s %s" % (session, "tourne" if tmux_alive(session) else "fermée"))
     by_id = {r["id"]: r for r in roles_of(team)}
     for m in g["sessions"]:
@@ -280,7 +445,53 @@ def cmd_envoyer(args):
     return p.returncode
 
 
-COMMANDS = {"a-un-studio": cmd_a_un_studio, "options-lancement": cmd_options_lancement,
+def cmd_chanson(args):
+    dry = "--dry-run" in args
+    args = [a for a in args if a != "--dry-run"]
+    opts, args = options(args, CHANSON_OPTIONS[1:])
+    if len(args) != 2:
+        fail("usage : asgo-studio chanson <session> <nom|dossier> [--titre T] "
+             "[--tonalite K] [--tempo N] [--sources D] [--dry-run]")
+    session, spec = args
+    team = team_from_session(session)
+    sdir = studio_dir(team, session)
+    path = os.path.join(sdir, "studio.json")
+    if not os.path.exists(path):
+        fail("pas de studio ouvert pour %s (%s manque)" % (session, path), 1)
+    chanson = resoudre_chanson(team, spec, opts.get("titre"), opts.get("tonalite"),
+                               opts.get("tempo"), opts.get("sources"), dry)
+    line = "chanson : %sElle est aussi dans %s, champ « chanson »." % (
+        texte_chanson(chanson), path)
+    print("🎵 " + line)
+    if dry:
+        print("(essai à blanc : studio.json inchangé, rien d'envoyé)")
+        return 0
+    with open(path) as fh:
+        g = json.load(fh)
+    g["chanson"] = chanson
+    with open(path, "w") as fh:
+        json.dump(g, fh, ensure_ascii=False, indent=1)
+        fh.write("\n")
+    tide = shutil.which("tide") or "tide"
+    rc = 0
+    for m in g["sessions"]:
+        if not tmux_alive(m["session"]):
+            print("%s %s : fermée, rien d'envoyé" % (m["emoji"], m["session"]))
+            continue
+        p = subprocess.run([tide, "message", m["session"], "--file", "-", "--wait", "5"],
+                           input="[🔀 relayeur %s] %s" % (session, line), text=True,
+                           capture_output=True)
+        rc = rc or p.returncode
+        with open(os.path.join(sdir, "journal.jsonl"), "a") as fh:
+            fh.write(json.dumps({"le": now(), "de": session, "a": m["session"],
+                                 "role": m["role"], "texte": line, "tide": p.returncode},
+                                ensure_ascii=False) + "\n")
+        print("%s %s ← %s" % (m["emoji"], m["session"],
+                              "remis" if p.returncode == 0 else "échec (tide %d)" % p.returncode))
+    return rc
+
+
+COMMANDS = {"chanson": cmd_chanson, "a-un-studio": cmd_a_un_studio, "options-lancement": cmd_options_lancement,
             "roles": cmd_roles, "ouvrir": cmd_ouvrir, "statut": cmd_statut,
             "envoyer": cmd_envoyer}
 
