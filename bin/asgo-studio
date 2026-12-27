@@ -60,7 +60,10 @@ its responsibility, its folder, the shelf, how to reach the relayeur, the song,
 the house's devices (the team's "appareils" in the table) and the TV rule: what
 the lead reads at the piano is a 1280x720 TV page first, then the printable page,
 and only Communication shows it, proved by the TV server's log line (A4,
-2026-12-26, after the 25 Dec studio showed a Letter page on the TV).
+2026-12-26, after the 25 Dec studio showed a Letter page on the TV). When the
+table names an iPad, it adds the iPad rule: the iPad keeps a public page open,
+Communication puts a printable page or a TV page on it with jamai-show, proved by
+the version jamai-show reads back on the public link (A2, 2026-12-26).
 """
 import json
 import os
@@ -151,7 +154,7 @@ def find_role(team, which):
 
 def appareils_of(team):
     """The house's devices, from the team's "appareils" in the personal table
-    (never in this repo): tele, enceinte_piano, enceinte_cuisine."""
+    (never in this repo): tele, enceinte_piano, enceinte_cuisine, ipad, ipad_page."""
     return team.get("appareils") or {}
 
 
@@ -166,6 +169,8 @@ def texte_appareils(team):
         t += ", l'enceinte du piano « %s »" % a["enceinte_piano"]
     if a.get("enceinte_cuisine"):
         t += ", celle de la cuisine « %s »" % a["enceinte_cuisine"]
+    if a.get("ipad"):
+        t += ", l'iPad « %s », devant Gérico au piano" % a["ipad"]
     t += (". Le studio est au piano : parle sur l'enceinte du piano, sauf si on te dit que "
           "Gérico est ailleurs. ")
     return t
@@ -192,6 +197,32 @@ def texte_tele(team):
         "(jamai-say) ; la preuve qu'une page est montrée est la ligne du journal du serveur "
         "(%(log)s) où la télé la tire, jamais la réponse de la commande. "
         % {"socle": SOCLE, "exemples": exemples, "tele": tele, "log": HTTPLOG})
+
+
+def texte_ipad(team):
+    """The iPad rule (A2, 2026-12-26, Gérico 21:50: « un moyen de m'afficher des choses sur
+    [l'iPad] [...] lui qui va être devant moi quand je demande les partitions de piano »).
+    The iPad is off the tailnet: it keeps a public page open,
+    which rereads what to show every 5 s. Empty when the table names no iPad."""
+    a = appareils_of(team)
+    if not a.get("ipad"):
+        return ""
+    return (
+        "L'iPad, pour tout le studio : « %(ipad)s » est devant Gérico au piano, et c'est là "
+        "que va une partition de piano qu'il demande. Il garde ouverte une page web publique, "
+        "%(page)s, qui relit toutes les 5 secondes ce qu'elle doit montrer. Seule 🗣️ "
+        "Communication y met quelque chose : jamai-show -d \"%(ipad)s\" --titre \"…\" "
+        "<fichier>... (PDF, PNG ou page télé .html, dans l'ordre donné). Sur l'iPad, la page "
+        "imprimable (PDF ou PNG en portrait) va telle quelle : elle s'y lit comme sur un "
+        "pupitre, et une partition pour l'iPad n'attend pas de page télé. Une page télé y va "
+        "aussi, capturée à 1280×720. La preuve qu'une page est "
+        "montrée est la ligne « relu sur le lien public : version <v> » de jamai-show ; "
+        "l'iPad affiche la même « v <v> » en bas à gauche, et seul Gérico peut le confirmer. "
+        "Le lien est public et non listé : rien de privé n'y va (ni voix, ni document "
+        "personnel). Mettre sur l'iPad ce que le relayeur te passe, c'est montrer, comme sur "
+        "la télé : Gérico a demandé cette page sur le site média pour ça (26 déc. 21 h 50), "
+        "il n'y a pas d'autre mot à attendre. "
+        % {"ipad": a["ipad"], "page": a.get("ipad_page") or "<sa page, dans la table>"})
 
 
 def texte_chanson(chanson):
@@ -298,7 +329,7 @@ def primer(team, session, role, folder, shelf, chanson=None):
         "tablature ») : Sugi te passe ce qu'il dit, et tu lui réponds toi-même dans ton "
         "fil, par email-notify depuis ta session. En dehors d'un appel, tes questions "
         "pour Gérico passent par le relayeur. "
-        "%(chanson)s%(appareils)s%(tele)s"
+        "%(chanson)s%(appareils)s%(tele)s%(ipad)s"
         "Tu ne pousses, ne publies et ne dépenses rien sans le mot de Gérico. "
         "Maintenant : lis %(studio)s/studio.json, %(premier)s"
         % {"emoji": role["emoji"], "nom": role["nom"], "parent": session,
@@ -306,7 +337,7 @@ def primer(team, session, role, folder, shelf, chanson=None):
            "fil_parent": fil_of(team, session),
            "role": role["role"], "folder": folder, "shelf": shelf,
            "chanson": texte_chanson(chanson), "appareils": texte_appareils(team),
-           "tele": texte_tele(team), "studio": os.path.dirname(shelf),
+           "tele": texte_tele(team), "ipad": texte_ipad(team), "studio": os.path.dirname(shelf),
            # A seat that takes no request (🗄️ Archives, Gérico 2026-12-26 01:35) says
            # in the table what it does at its first turn.
            "relais": ("il ne te passe aucune demande. Pour lui écrire, "
