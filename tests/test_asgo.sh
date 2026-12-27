@@ -25,7 +25,11 @@ settle() { python3 -c 'import time; time.sleep(0.4)'; }
 for id in $("$teams" ids); do
   : > "$calls"; : > "$bells"
   asgo "$id" "s-$id" "prime" >/dev/null 2>&1; settle
-  want="mct new --remote -d --launch claude --agent $("$teams" agent "$id") --cwd $("$teams" home "$id") $id $id-s-$id prime"
+  # A team may carry launch options from the table (A7: --effort medium,
+  # from asgo-studio options-lancement); the relayeur of a studio team is
+  # still opened as a plain Claude session, its seats beside it.
+  extra=$("$here/bin/asgo-studio" options-lancement "$id" 2>/dev/null)
+  want="mct new --remote -d --launch claude --agent $("$teams" agent "$id")${extra:+ $extra} --cwd $("$teams" home "$id") $id $id-s-$id prime"
   [ "$(cat "$calls")" = "$want" ] && ok "asgo $id: $want" || { bad "asgo $id"; cat "$calls"; }
   grep -q -- "--session $id-s-$id --team $id" "$bells" && ok "asgo $id rings the bell" || bad "asgo $id: no bell"
   [ -f "$HOME/.claude/agents/$("$teams" agent "$id").md" ] && ok "asgo $id installed its agent" || bad "asgo $id: agent not installed"
