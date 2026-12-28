@@ -7,7 +7,7 @@ ici=$(cd "$(dirname "$0")" && pwd)
 lib="$HOME/.local/lib/questions-reponses"
 mkdir -p "$lib" "$HOME/.local/bin" "$HOME/.config/systemd/user"
 install -m 755 "$ici/questions-reponses" "$lib/questions-reponses"
-install -m 644 "$ici/page.html" "$ici/exemple.json" "$lib/"
+install -m 644 "$ici/page.html" "$ici/carte.html" "$ici/exemple.json" "$lib/"
 ln -sfn "$lib/questions-reponses" "$HOME/.local/bin/questions-reponses"
 install -m 644 "$ici/questions-reponses.service" "$HOME/.config/systemd/user/"
 systemctl --user daemon-reload

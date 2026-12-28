@@ -263,6 +263,59 @@ class Circuit(unittest.TestCase):
         self.assertNotIn(".config", html)
         self.assertNotIn("{{", html)
 
+    def carte(self, numero=1):
+        donnees = self.fichier.parent / ("carte-%d.json" % numero)
+        donnees.write_text(json.dumps({
+            "numero": numero, "le": "2026-12-28T01:00:00-05:00", "zones": {"Z1": "salix/repos"},
+            "compteur": {"presents": 1, "avant": 1, "avant_nom": "le 24 déc.", "disparus": 0, "nouveaux": 0},
+            "points": [{"id": "R001", "zone": "Z1", "chemin": "~/a</script><script>alert(1)</script>",
+                        "classe": "proposable", "vie": []}],
+            "historique": []}))
+
+        def geste(c):
+            c["gabarit"] = "carte"
+            c["carte"] = {"donnees": donnees.name}
+            c["questions"] = [{"id": "R001", "titre": "~/a", "a": "la session", "texte": "Que faire de ce dossier ?"},
+                              {"id": "LOT", "titre": "Plusieurs dossiers", "a": "la session", "texte": "Et ceux-ci ?"}]
+        self.changer(geste)
+
+    def test_gabarit_carte(self):
+        self.carte()
+        self.assertIn("bon : 2 questions", self.outil("verifier", "essai"))
+        _, cle = self.publier()
+        html = next(self.etat.glob("*.html")).read_text()
+        self.assertEqual(html.count("<script"), 3)        # le plan, les points, le code : rien d'autre
+        self.assertIn('id="donnees"', html)
+        self.assertIn('"numero": 1', html)
+        self.assertNotIn("{{", html)
+        self.assertNotIn(".config", html)
+        self.demarrer()
+        code, lu, _ = self.demander(cle)
+        self.assertEqual((code, lu["plan"]["gabarit"], lu["plan"]["carte"]), (200, "carte", {"derniere": None}))
+        self.assertNotIn("donnees", json.dumps(lu["plan"]))  # le chemin du fichier reste sur eury
+        code, recu, _ = self.envoyer(cle, question="LOT", texte="CODES R001 | ACTIONS supprimer")
+        self.assertEqual((code, recu["reponse"]["question"]), (201, "LOT"))
+        lien = ORIGINE + "/questions/0123456789abcdef/essai.html"
+        self.changer(lambda c: c["carte"].update(derniere={"numero": 2, "lien": lien}))
+        self.assertEqual(self.demander(cle)[1]["plan"]["carte"]["derniere"], {"numero": 2, "lien": lien})
+
+    def test_gabarit_questions_inchange(self):
+        _, cle = self.publier()
+        self.demarrer()
+        self.assertNotIn("gabarit", self.demander(cle)[1]["plan"])  # les pages déjà en ligne voient le même plan
+
+    def test_gabarit_carte_fautif(self):
+        self.changer(lambda c: c.update(gabarit="carte"))
+        self.assertIn("« carte »", self.outil("verifier", "essai", code=1))
+        self.changer(lambda c: c.update(gabarit="liste"))
+        self.assertIn("« gabarit »", self.outil("verifier", "essai", code=1))
+        self.changer(lambda c: c.update(gabarit="carte", carte={"donnees": "absente.json",
+                                                                  "derniere": {"numero": 2, "lien": "https://ailleurs/x"}}))
+        sortie = self.outil("verifier", "essai", code=1)
+        self.assertIn("carte.donnees : ", sortie)
+        self.assertIn("introuvable", sortie)
+        self.assertIn("carte.derniere", sortie)
+
 
 FAUX_TIDE = """#!/usr/bin/python3
 import json, os, sys

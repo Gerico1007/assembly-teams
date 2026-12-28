@@ -39,6 +39,8 @@ Rien d'autre à changer : le service et la route publique servent tous les plans
 | `webhook.adresse`, `webhook.origine` | le site qui reçoit les réponses, et le site de la page |
 | `webhook.limite_par_heure` | nombre maximal de réponses par heure (30 par défaut) |
 | `questions` | `id`, `titre`, `a` (à qui), `texte`. Facultatif : `precision`, `note`, `images`, `formulaire: false`, et `fil` ou `notify` propres à cette question |
+| `gabarit` | facultatif : `questions` (la page en liste, par défaut) ou `carte` (`carte.html` : une carte de points, une question par point) |
+| `carte` | avec `gabarit: carte` : `donnees`, le fichier JSON des points, mis dans la page à la publication ; `derniere` (`numero`, `lien`), la carte la plus récente, lue en direct par chaque ancienne page qui affiche alors « Une carte plus récente existe ». Le fait par `carte-depots publier` (`../carte-depots/`) |
 
 `images` est une liste de `{"fichier": …, "texte": …}`, montrée entre `precision` et `note`. Le fichier est un `.svg`, `.png`, `.jpg` ou `.webp` de 400 Ko au plus, avec un chemin absolu ou relatif au dossier des plans. L'image est mise dans la page elle-même (`data:`), la seule source d'image que la page accepte. `texte` sert de légende et de texte de remplacement. Une page publiée avant le 18 décembre 2026 ne sait pas montrer d'images : il faut la publier de nouveau.
 

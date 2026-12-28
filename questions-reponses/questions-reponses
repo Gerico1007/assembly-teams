@@ -45,6 +45,8 @@ CLE_RE = re.compile(r"/([0-9a-f]{16})/[^/]+\.html$")
 TEXTE_MAX = 8000
 CORPS_MAX = 40000
 TESTEUR = {"id": "test", "nom": "Test"}
+GABARITS = {"questions": "page.html", "carte": "carte.html"}    # la page : une liste de questions, ou une carte
+CARTE_MAX = 3_000_000                                             # octets, données d'une carte
 
 
 class Refus(Exception):
@@ -125,6 +127,30 @@ def erreurs_de(c):
         e.extend(erreurs_images(q.get("images"), ou))
     if not vues:
         e.append("« questions » : il en faut au moins une")
+    if c.get("gabarit", "questions") not in GABARITS:
+        e.append("« gabarit » : %s" % " ou ".join(GABARITS))
+    if c.get("gabarit") == "carte":
+        e.extend(erreurs_carte(c.get("carte"), w.get("origine")))
+    return e
+
+
+def erreurs_carte(k, origine):
+    """Le gabarit carte : « carte.donnees », le fichier JSON des points, mis dans la page à la publication ;
+    « carte.derniere », la carte la plus récente, que chaque ancienne page lit en direct."""
+    if not isinstance(k, dict):
+        return ["« carte » : un objet avec « donnees », le fichier des points"]
+    e = []
+    f = chemin_image(k.get("donnees") or "") if isinstance(k.get("donnees"), str) and k["donnees"] else None
+    if f is None:
+        e.append("carte.donnees : le chemin du fichier des points manque")
+    elif not f.is_file():
+        e.append("carte.donnees : %s introuvable" % f)
+    elif f.stat().st_size > CARTE_MAX:
+        e.append("carte.donnees : %s dépasse %d octets" % (f, CARTE_MAX))
+    d = k.get("derniere")
+    if d is not None and not (isinstance(d, dict) and isinstance(d.get("numero"), int) and d["numero"] >= 1
+                              and isinstance(d.get("lien"), str) and d["lien"].startswith(str(origine) + "/")):
+        e.append("carte.derniere : « numero » (entier) et « lien » (une page de %s)" % origine)
     return e
 
 
@@ -202,7 +228,7 @@ def plan_public(c):
             "formulaire": q.get("formulaire", True), "fil": fil_de(c, q),
             "notify": notify_de(c, q),
         } for q in c["questions"]],
-    }
+    } | ({"gabarit": "carte", "carte": {"derniere": c["carte"].get("derniere")}} if c.get("gabarit") == "carte" else {})
 
 
 # --- Réponses gardées sur le disque --------------------------------------------------------
@@ -645,7 +671,15 @@ def fabriquer_page(c):
         "PUBLICATION": secrets.token_hex(16),
         "PLAN": json.dumps(plan_public(c), ensure_ascii=False).replace("<", "\\u003c"),
     }
-    gabarit = (ICI / "page.html").read_text(encoding="utf-8")
+    if c.get("gabarit") == "carte":
+        try:
+            donnees = json.loads(chemin_image(c["carte"]["donnees"]).read_text(encoding="utf-8"))
+        except ValueError as exc:
+            sys.exit("carte.donnees n'est pas du JSON valide : %s" % exc)
+        if not isinstance(donnees, dict) or not isinstance(donnees.get("points"), list):
+            sys.exit("carte.donnees : un objet avec une liste « points »")
+        valeurs["CARTE"] = json.dumps(donnees, ensure_ascii=False).replace("<", "\\u003c")
+    gabarit = (ICI / GABARITS[c.get("gabarit", "questions")]).read_text(encoding="utf-8")
     return re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: valeurs[m.group(1)], gabarit)
 
 
