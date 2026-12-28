@@ -6,38 +6,56 @@ it. The team's own session is the 🔀 relayeur, the only one with Remote Contro
 so the only one the lead sees. All the sessions form one grappe, named after the
 relayeur's session.
 
-  asgo-studio a-un-studio <équipe>           exit 0 when the team has a studio
-  asgo-studio options-lancement <équipe>     extra `claude` flags for the team's
-                                             own session (its "effort"), or nothing
-  asgo-studio roles <équipe>                 the studio's responsibilities
-  asgo-studio ouvrir <équipe> <session> [--dry-run]
+Every subcommand and flag has an English and a French name for the same thing:
+use either, or mix them (Gérico, 2026-12-28 17:57). What it prints and sends
+stays in French; only a usage line follows the name that was typed.
+
+  asgo-studio has-studio <team>              exit 0 when the team has a studio
+              a-un-studio <équipe>
+  asgo-studio launch-options <team>          extra `claude` flags for the team's
+              options-lancement <équipe>     own session (its "effort"), or nothing
+  asgo-studio roles <team>                   the studio's responsibilities
+                                             (same name in French)
+  asgo-studio open <team> <session> [--dry-run]
+              ouvrir <équipe> <session> [--dry-run]
                                              open the studio of <session>: its folder,
                                              its shelf, its grappe file, and one tmux
                                              session per responsibility
+                                             [--song <name|folder> --title T …]
                                              [--chanson <nom|dossier> --titre T …]
                                              gives every primer the song
-  asgo-studio chanson <session> <nom|dossier> [--titre T] [--tonalite K]
+  asgo-studio song <session> <name|folder> [--title T] [--key K]
+                     [--tempo N] [--sources D] [--dry-run]
+              chanson <session> <nom|dossier> [--titre T] [--tonalite K]
                      [--tempo N] [--sources D] [--dry-run]
                                              name the studio's song: a folder of the
                                              team's home with its composition.json
                                              (made by jamai-composition new when it
                                              has none), written in studio.json and
                                              sent to every studio session
-  asgo-studio statut <session>               the studio of <session>: folder, shelf,
-                                             song, devices, each session and whether
+  asgo-studio status <session>               the studio of <session>: folder, shelf,
+              statut <session>               song, devices, each session and whether
                                              it runs
-  asgo-studio envoyer <session> <rôle>       pass a request (stdin) to a studio session
-                                             with `tide message`, and write it in the
+  asgo-studio send <session> <role>          pass a request (stdin) to a studio session
+              envoyer <session> <rôle>       with `tide message`, and write it in the
                                              studio's journal
-  asgo-studio tilia <session> [<rôle>=<id du fil Muse> …]
+  asgo-studio tilia <session> [<role>=<Muse thread id> …] [--dry-run]
                                              put the studio's side threads in the Fil
                                              app on Tilia (~/tilia/fils.json, through
                                              tilia-fils): relayeur=<id> and one
-                                             <rôle>=<id> per seat. Only Sugi knows the
+                                             <role>=<id> per seat. Only Sugi knows the
                                              Muse ids, so Sugi runs it once she has
                                              opened the threads. With no pair, it says
                                              whether Tilia is plugged and which threads
                                              Fil has (Gérico, 2026-12-26 01:37)
+                                             (same name in French)
+
+  the flags   --song     --chanson     the song: a folder of the team's home, or its name
+              --title    --titre       its title, needed when it has no composition.json
+              --key      --tonalite    its key (Dm, F#), as jamai-composition's --key
+              --tempo    --tempo       its tempo in bpm
+              --sources  --sources     the folder its files come from
+              --dry-run  --dry-run     say what would be done, do nothing
 
 Where things are:
   the responsibilities   the team's "studio" list in ~/.config/assembly/teams.json
@@ -401,15 +419,44 @@ def resoudre_chanson(team, spec, titre=None, tonalite=None, tempo=None, sources=
             "creee": creee, "check": verifie, "le": now()}
 
 
+# The English names (Gérico, 2026-12-28 17:57). Each one becomes the French name where the
+# command line is read, so there is one command, and one value, behind the two names.
+ENGLISH_COMMANDS = {"has-studio": "a-un-studio", "launch-options": "options-lancement",
+                    "open": "ouvrir", "song": "chanson", "status": "statut", "send": "envoyer"}
+ENGLISH_OPTIONS = {"song": "chanson", "title": "titre", "key": "tonalite"}
+
+USAGES = {
+    "ouvrir": "usage : asgo-studio ouvrir <équipe> <session> [--chanson <nom|dossier> "
+              "[--titre T] [--tonalite K] [--tempo N] [--sources D]] [--dry-run]",
+    "open": "usage: asgo-studio open <team> <session> [--song <name|folder> "
+            "[--title T] [--key K] [--tempo N] [--sources D]] [--dry-run]",
+    "statut": "usage : asgo-studio statut <session>",
+    "status": "usage: asgo-studio status <session>",
+    "envoyer": "usage : asgo-studio envoyer <session> <rôle>  (le texte sur l'entrée standard)",
+    "send": "usage: asgo-studio send <session> <role>  (the text on standard input)",
+    "chanson": "usage : asgo-studio chanson <session> <nom|dossier> [--titre T] "
+               "[--tonalite K] [--tempo N] [--sources D] [--dry-run]",
+    "song": "usage: asgo-studio song <session> <name|folder> [--title T] "
+            "[--key K] [--tempo N] [--sources D] [--dry-run]",
+}
+
+
+def usage():
+    """Stop with the usage line of the command, under the name that was typed."""
+    fail(USAGES[sys.argv[1]])
+
+
 def options(args, noms):
-    """--name value pairs out of args; returns (values, the other args)."""
+    """--name value pairs out of args, by their French or English name; returns (values
+    under the French name, the other args)."""
     vals, rest, i = {}, [], 0
     while i < len(args):
         a = args[i]
-        if a.startswith("--") and a[2:] in noms:
+        nom = ENGLISH_OPTIONS.get(a[2:], a[2:]) if a.startswith("--") else None
+        if nom in noms:
             if i + 1 >= len(args):
                 fail("%s demande une valeur" % a)
-            vals[a[2:]] = args[i + 1]
+            vals[nom] = args[i + 1]
             i += 2
         else:
             rest.append(a)
@@ -459,8 +506,7 @@ def cmd_ouvrir(args):
     args = [a for a in args if a != "--dry-run"]
     opts, args = options(args, CHANSON_OPTIONS)
     if len(args) != 2:
-        fail("usage : asgo-studio ouvrir <équipe> <session> [--chanson <nom|dossier> "
-             "[--titre T] [--tonalite K] [--tempo N] [--sources D]] [--dry-run]")
+        usage()
     team = team_of(args[0])
     if not team or not team.get("studio"):
         fail("pas de studio pour %s" % args[0], 1)
@@ -551,7 +597,7 @@ def cmd_ouvrir(args):
 
 def cmd_statut(args):
     if len(args) != 1:
-        fail("usage : asgo-studio statut <session>")
+        usage()
     session = args[0]
     team = team_from_session(session)
     sdir = studio_dir(team, session)
@@ -594,7 +640,7 @@ def cmd_statut(args):
 
 def cmd_envoyer(args):
     if len(args) != 2:
-        fail("usage : asgo-studio envoyer <session> <rôle>  (le texte sur l'entrée standard)")
+        usage()
     session, which = args
     team = team_from_session(session)
     r = find_role(team, which)
@@ -624,8 +670,7 @@ def cmd_chanson(args):
     args = [a for a in args if a != "--dry-run"]
     opts, args = options(args, CHANSON_OPTIONS[1:])
     if len(args) != 2:
-        fail("usage : asgo-studio chanson <session> <nom|dossier> [--titre T] "
-             "[--tonalite K] [--tempo N] [--sources D] [--dry-run]")
+        usage()
     session, spec = args
     team = team_from_session(session)
     sdir = studio_dir(team, session)
@@ -717,6 +762,7 @@ def cmd_tilia(args):
 COMMANDS = {"chanson": cmd_chanson, "tilia": cmd_tilia, "a-un-studio": cmd_a_un_studio, "options-lancement": cmd_options_lancement,
             "roles": cmd_roles, "ouvrir": cmd_ouvrir, "statut": cmd_statut,
             "envoyer": cmd_envoyer}
+COMMANDS.update({en: COMMANDS[fr] for en, fr in ENGLISH_COMMANDS.items()})
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
