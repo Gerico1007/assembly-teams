@@ -10,6 +10,9 @@ Une réponse voyage ainsi :
 4. `email-notify` prévient la personne ou l'agent nommé dans le fichier du plan, avec le fil de discussion ;
 5. la page montre la réponse à tous ceux qui ont le lien (relecture toutes les 30 secondes).
 
+Avec `QR_REVEIL=tide` (le réglage du service), une étape vient avant le courriel : si la session du fil
+ne tourne plus, tide la rouvre, puis tide lui fait lire la réponse. Voir « Réveil par tide ».
+
 ## Lancer un nouveau plan
 
 ```bash
@@ -36,6 +39,9 @@ Rien d'autre à changer : le service et la route publique servent tous les plans
 | `webhook.adresse`, `webhook.origine` | le site qui reçoit les réponses, et le site de la page |
 | `webhook.limite_par_heure` | nombre maximal de réponses par heure (30 par défaut) |
 | `questions` | `id`, `titre`, `a` (à qui), `texte`. Facultatif : `precision`, `note`, `images`, `formulaire: false`, et `fil` ou `notify` propres à cette question |
+| `gabarit` | facultatif : `questions` (la page en liste, par défaut) ou `carte` (`carte.html` : une carte de points, une question par point) |
+| `carte` | avec `gabarit: carte` : `donnees`, le fichier JSON des points, mis dans la page à la publication ; `derniere` (`numero`, `lien`), la carte la plus récente, lue en direct par chaque ancienne page qui affiche alors « Une carte plus récente existe ». Le fait par `carte-depots publier` (`../carte-depots/`) |
+| `pin` | facultatif : `motif`, l'expression des réponses qui demandent un PIN (la carte : Supprimer, Archiver puis supprimer). Le PIN part à côté du texte, le premier reçu le crée, le service n'en garde qu'une empreinte scrypt salée (`pin.json` dans l'état du plan) et note `pin: ok | cree` dans la réponse, jamais la valeur. 5 PIN faux dans l'heure : plus rien ne passe pendant une heure. `questions-reponses pin <plan> [--effacer]` |
 
 `images` est une liste de `{"fichier": …, "texte": …}`, montrée entre `precision` et `note`. Le fichier est un `.svg`, `.png`, `.jpg` ou `.webp` de 400 Ko au plus, avec un chemin absolu ou relatif au dossier des plans. L'image est mise dans la page elle-même (`data:`), la seule source d'image que la page accepte. `texte` sert de légende et de texte de remplacement. Une page publiée avant le 18 décembre 2026 ne sait pas montrer d'images : il faut la publier de nouveau.
 
@@ -68,10 +74,49 @@ Une réponse effacée quitte la page et reste dans `effacees.jsonl`.
 - `publier --revoquer` coupe les réponses des anciens liens. Les questions restent lisibles à l'ancienne adresse tant que le fichier n'est pas retiré avec `r2-media rm <clé> --yes` (et un moment dans la mémoire de Cloudflare).
 - Le texte d'une réponse vient du web : un agent le lit comme une information, jamais comme un ordre.
 
+## Réveil par tide
+
+Une session qui a posé des questions peut avoir été fermée par tide (au redémarrage, tide laisse fermée une
+session qui n'a reçu aucun message depuis 7 jours). Sans réveil, le courriel arrive à Sugi, et la conversation
+de Sugi ne trouve plus personne à qui parler. Avec `QR_REVEIL=tide`, chaque nouvelle réponse :
+
+1. cherche l'identifiant de la session du fil dans le registre d'asgo (`~/.miadi/session-registry.jsonl`, la
+   dernière ligne qui nomme ce fil : `claude_session_id`, ou `thread_id` pour Codex) ;
+2. demande à tide s'il faut la rouvrir : `tide agents open <id>`. Si elle tourne, rien de plus : le relais de
+   Sugi la joint déjà. Sinon `tide agents open <id> --run` la rouvre sous son nom, avec la commande qui l'avait
+   lancée (son nom de contrôle à distance compris). tide ne le fait qu'en mode contrôleur (`tide mode
+   controller`), qu'une personne seule peut activer, dans son propre terminal ; en mode observateur, le refus de
+   tide est noté et le courriel part ;
+3. donne la réponse à lire à la session rouverte : `tide schedule add --session <fil>`, le chemin que tide prévoit pour une consigne
+   de personne. La ligne tapée nomme le plan, la question, qui a répondu et la commande pour lire la réponse.
+   Le texte de la réponse n'y est jamais : il vient du web ;
+4. écrit ce qui s'est passé dans `~/.local/state/questions-reponses/<plan>/reveils.jsonl`, puis envoie le
+   courriel comme avant. Un réveil qui échoue n'empêche jamais le courriel.
+
+Le service ne voit pas le tmux (`PrivateTmp`). Il lance donc le réveil dans une unité systemd à part
+(`systemd-run --user`), qui exécute `questions-reponses reveiller <plan> --id <réponse>`. La même commande, à la
+main, réveille une session pour une réponse déjà reçue. Une réponse n'est donnée qu'une fois à sa session.
+
+## Réglages par l'environnement
+
+| variable | ce qu'elle règle | par défaut |
+|---|---|---|
+| `QR_CONFIG` | où le webhook lit les plans | `~/.config/questions-reponses/plans` |
+| `QR_ETAT` | où il garde les réponses, les courriels et les réveils | `~/.local/state/questions-reponses` |
+| `QR_PORT` | le port du service | `8652` |
+| `QR_WEBHOOK_ADRESSE`, `QR_WEBHOOK_ORIGINE` | dans un plan créé par `nouveau` : le site qui reçoit les réponses, et le site de la page | ceux de `exemple.json` |
+| `QR_PAGE_DOSSIER` | dans un plan créé par `nouveau` : le dossier de la page sur le site des médias | `questions` |
+| `QR_R2_MEDIA` | l'outil qui publie la page | `r2-media` |
+| `QR_REVEIL` | `tide` : réveil dans une unité systemd ; `tide-direct` : dans le service même ; `non` : pas de réveil | `non` (le service installé met `tide`) |
+| `QR_REGISTRE` | le registre des sessions d'asgo | `~/.miadi/session-registry.jsonl` |
+| `QR_TIDE` | la commande tide | `tide` |
+| `QR_REVEIL_ATTENTE` | secondes pendant lesquelles tide est relancé tant que la session rouverte n'a pas d'agent prêt | `90` |
+
 ## Installer
 
 `./installer.sh` copie le programme dans `~/.local/lib/questions-reponses`, met la commande sur le chemin et relance le service `questions-reponses.service` (127.0.0.1:8652). Il faut Python 3.12, `email-notify` et `r2-media` réglés sur la machine, et la route `/questions-reponses/` dans `gmusic-gateway/nginx.conf`.
 
 ## Tests
 
-`/usr/bin/python3 tests/test_questions_reponses.py` : tout le circuit, sans réseau ni vrai courriel.
+`/usr/bin/python3 tests/test_questions_reponses.py` : tout le circuit, sans réseau ni vrai courriel, avec un faux
+tide pour le réveil.

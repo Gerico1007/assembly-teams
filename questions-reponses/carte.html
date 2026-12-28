@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="publication" content="{{PUBLICATION}}">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src {{WEBHOOK_SITE}}; form-action 'none'; base-uri 'none'">
+<title>{{TITRE}}</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: dark; --bg:#0f141a; --fg:#e8edf2; --mut:#9aa7b4; --card:#18212b; --line:#2a3643; --acc:#8cb8ff;
+  --vert:#7dd3a8; --or:#f2c46d; --rouge:#ff9b8f; --bleu:#8cc8ff; --gris:#6b7686;
+  --outil: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, "Noto Sans", sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.5 var(--outil); }
+main { max-width: 1100px; margin: 0 auto; padding: 22px 16px 60px; }
+h1 { font-size: clamp(26px, 5.5vw, 44px); line-height: 1.08; margin: .1em 0 .4em; text-wrap: balance; }
+.intro p { margin: 0 0 .6rem; max-width: 70ch; color: var(--mut); }
+.panne, .bandeau { border-radius: 8px; padding: 8px 12px; margin: 10px 0; font-size: 15px; }
+.panne { color: var(--rouge); border: 1px solid var(--rouge); }
+.panne:empty, .bandeau:empty { display: none; }
+.bandeau { color: var(--or); border: 1px solid var(--or); background: #2a2210; }
+.bandeau a { color: var(--or); font-weight: 700; }
+.compteur { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 6px 0 8px; }
+.compteur b { font-size: 40px; line-height: 1; } .compteur .bas { color: var(--rouge); font-weight: 700; } .compteur .haut { color: var(--bleu); font-weight: 700; }
+.mut { color: var(--mut); font-size: 14px; }
+.puces { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.puces button, .btn { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; cursor: pointer; font: inherit; font-size: 15px; }
+.puces button[aria-pressed=true], .btn[aria-pressed=true] { border-color: var(--acc); color: var(--acc); }
+.btn.plein { background: var(--vert); color: #0f141a; border-color: var(--vert); font-weight: 700; border-radius: 10px; padding: 11px 18px; }
+.btn:disabled { opacity: .45; cursor: progress; }
+.outils { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#cherche { background: #0b1015; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 15px; width: min(340px, 100%); }
+.legende span { white-space: nowrap; margin-right: 12px; }
+.pastille { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+#carte { width: 100%; height: auto; display: block; margin-top: 8px; touch-action: manipulation; }
+#carte .zone { fill: none; stroke: #33405a; } #carte .znom { fill: var(--mut); font-size: 12px; }
+#carte circle { cursor: pointer; } #carte circle.terne { opacity: .13; }
+#carte circle:focus-visible { outline: none; stroke: var(--acc); stroke-width: 3; }
+.grille { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+@media (max-width: 760px) { .grille { grid-template-columns: 1fr; } }
+.panneau { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-height: 110px; scroll-margin-top: 10px; }
+.panneau h2 { font-size: 18px; margin: 0 0 6px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 6px 0 0; font-size: 15px; }
+dt { color: var(--mut); } dd { margin: 0; overflow-wrap: anywhere; }
+.cases label { display: block; margin: 7px 0; } .cases input { transform: scale(1.3); margin-right: 9px; }
+.cases label.off { color: var(--mut); }
+textarea { width: 100%; min-height: 70px; background: #0b1015; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; font-size: 15px; }
+.pin label { display: block; margin: 8px 0 4px; font-weight: 600; }
+.pin input { width: 11em; background: #0b1015; color: var(--fg); border: 1px solid var(--or); border-radius: 8px; padding: 9px 10px; font: inherit; font-size: 18px; letter-spacing: .2em; }
+textarea:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
+.accuse { border-left: 4px solid var(--vert); background: #183326; padding: 8px 12px; border-radius: 8px; margin: 8px 0; font-size: 15px; }
+.erreur { border-left: 4px solid var(--rouge); background: #3a1d22; padding: 8px 12px; border-radius: 8px; margin: 8px 0; font-size: 15px; }
+.note { border-left: 4px solid var(--or); background: #2a2210; padding: 8px 12px; border-radius: 8px; margin: 10px 0 0; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.envois { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; }
+.envois li { border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.envois .test { color: var(--rouge); font-weight: 700; }
+.hist { font: 13px/1.6 ui-monospace, monospace; margin: 6px 0 0; padding-left: 0; list-style: none; }
+.hist li { border-top: 1px solid var(--line); padding: 3px 0; overflow-wrap: anywhere; }
+footer { margin-top: 30px; color: var(--mut); font-size: 13px; }
+footer p { margin: 0 0 .3rem; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1 id="titre">{{TITRE}}</h1>
+<div class="intro" id="intro"></div>
+<p class="bandeau" id="bandeau" role="status"></p>
+<p class="panne" id="panne" role="status"></p>
+<noscript><p class="panne">Cette page a besoin de JavaScript pour montrer la carte et envoyer tes demandes.</p></noscript>
+<div class="compteur" id="compteur"></div>
+<div class="puces" id="filtres" role="group" aria-label="Filtres"></div>
+<div class="outils">
+  <input id="cherche" type="search" placeholder="Chercher un chemin, un code, une branche" aria-label="Chercher">
+  <button class="btn" id="modeLot" aria-pressed="false">Choisir plusieurs points</button>
+</div>
+<p class="mut legende"><span><span class="pastille" style="background:var(--vert)"></span>proposable</span><span><span class="pastille" style="background:var(--or)"></span>à garder</span><span><span class="pastille" style="background:var(--gris)"></span>protégé</span><span><span class="pastille" style="background:var(--rouge)"></span>vivant</span><span><span class="pastille" style="background:var(--bleu);box-shadow:0 0 0 2px #fff inset"></span>nouveau</span><span><span class="pastille" style="border:2px dashed var(--mut)"></span>disparu</span><span><span class="pastille" style="box-shadow:0 0 0 3px var(--or) inset"></span>en vérification</span></p>
+<svg id="carte" role="img" aria-label="Carte des dossiers git d'eury, un point par dossier, groupés par zone"></svg>
+<div class="grille">
+  <section class="panneau" id="fiche" aria-live="polite"><p class="mut">Touche un point de la carte pour voir sa fiche.</p></section>
+  <section class="panneau" id="formulaire"><p class="mut">Le formulaire apparaît avec la fiche.</p></section>
+</div>
+<section class="panneau" style="margin-top:12px"><h2>Historique</h2><ul class="hist" id="hist"></ul></section>
+<footer>
+  <p>Lien non listé. Toute personne qui a ce lien peut lire la carte et envoyer une demande : la session de ménage vérifie toujours le disque avant d'agir. Ne le partage pas plus loin.</p>
+  <p id="fil"></p>
+</footer>
+</main>
+<script id="plan" type="application/json">{{PLAN}}</script>
+<script id="donnees" type="application/json">{{CARTE}}</script>
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (nom, classe, texte) => {
+    const e = document.createElement(nom);
+    if (classe) e.className = classe;
+    if (texte !== undefined) e.textContent = texte;
+    return e;
+  };
+  const svgEl = (nom, attrs) => {
+    const e = document.createElementNS(NS, nom);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    return e;
+  };
+  const typo = (t) => String(t).replace(/« /g, '«\u00a0').replace(/ ([»?!:;])/g, '\u00a0$1');
+  const ESSAI = location.hash === '#test';
+  const cle = (location.pathname.match(/\/([0-9a-f]{16})\/[^/]+\.html$/) || [])[1] || '';
+  let plan = JSON.parse($('plan').textContent);
+  const D = JSON.parse($('donnees').textContent);
+  const adresse = `${plan.webhook}/questions-reponses/${plan.plan}/reponses`;
+  const par = {}; D.points.forEach((p) => { par[p.id] = p; });
+  const ORDRE = [['Z1', 'Z3', 'Z2'], ['Z0', 'Z4', 'Z5'], ['Z6', 'Z7', 'Z8']];
+  const NOMS = { proposable: 'proposable', garder: 'à garder', protege: 'protégé', disparu: 'disparu' };
+  let filtre = 'tous', mot = '', lot = false, choisi = null, reponses = [];
+  const selection = new Set();
+  const moi = () => (ESSAI ? { id: 'test', nom: 'Test' } : plan.collaborateurs[0]);
+  const quand = (iso) => new Date(iso).toLocaleString('fr-CA', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const notes = () => Object.fromEntries(plan.questions.map((q) => [q.id, q.note || '']));
+  const vivant = (p) => (p.vie || []).length > 0;
+
+  // Un envoi est « en vérification » tant que la note du dossier ne cite pas son numéro.
+  function codesDe(r) {
+    if (r.question !== 'LOT') return [r.question];
+    const m = /(?:^|\| )CODES ([^|]*)/.exec(r.texte || '');
+    return m ? m[1].trim().split(/\s+/) : [];
+  }
+  function enAttente() {
+    const n = notes(), a = new Set();
+    for (const r of reponses) {
+      if (r.test && !ESSAI) continue;
+      for (const c of codesDe(r)) if (par[c] && !(n[c] || '').includes(r.id) && !(n.LOT || '').includes(r.id)) a.add(c);
+    }
+    return a;
+  }
+
+  function couleur(p) {
+    if (p.classe === 'disparu') return '#0f141a';
+    if (p.nouveau) return 'var(--bleu)';
+    if (p.classe === 'proposable') return 'var(--vert)';
+    if (p.classe === 'garder') return 'var(--or)';
+    return vivant(p) ? 'var(--rouge)' : 'var(--gris)';
+  }
+  const TESTS = {
+    tous: () => true,
+    proposable: (p) => p.classe === 'proposable',
+    vivant: (p) => vivant(p) && p.classe !== 'disparu',
+    protege: (p) => p.classe === 'protege',
+    garder: (p) => p.classe === 'garder',
+    nouveau: (p) => !!p.nouveau,
+    disparu: (p) => p.classe === 'disparu',
+  };
+  const compte = (f) => D.points.filter(TESTS[f]).length;
+
+  function dessiner() {
+    const attente = enAttente();
+    const etroit = $('carte').clientWidth < 700;
+    const L = etroit ? 400 : 1000, pas = etroit ? 25 : 16, r = etroit ? 9 : 5.5;
+    const largeurs = etroit ? [380] : [420, 330, 210];
+    const lignes = etroit ? ORDRE.flat().map((z) => [z]) : ORDRE;
+    const svg = $('carte');
+    svg.replaceChildren();
+    let y = 10;
+    for (const ligne of lignes) {
+      let x = 10, h = 0;
+      const boites = ligne.map((z, i) => {
+        const w = largeurs[i], n = D.points.filter((p) => p.zone === z).length;
+        const parLigne = Math.max(1, Math.floor((w - 16) / pas));
+        h = Math.max(h, 30 + Math.ceil(n / parLigne) * pas + 8);
+        const b = { z, x, w, parLigne }; x += w + 10; return b;
+      });
+      for (const b of boites) {
+        svg.append(svgEl('rect', { class: 'zone', x: b.x, y, width: b.w, height: h, rx: 8 }));
+        const t = svgEl('text', { class: 'znom', x: b.x + 8, y: y + 17 });
+        t.textContent = `${b.z} ${D.zones[b.z] || ''}`;
+        svg.append(t);
+        D.points.filter((p) => p.zone === b.z).forEach((p, i) => {
+          const a = { 'data-id': p.id, cx: b.x + 12 + (i % b.parLigne) * pas, cy: y + 34 + Math.floor(i / b.parLigne) * pas,
+            r, fill: couleur(p), tabindex: 0, role: 'button', 'aria-label': `${p.id} ${p.chemin}` };
+          if (p.classe === 'disparu') Object.assign(a, { stroke: 'var(--mut)', 'stroke-dasharray': '2 2', 'stroke-width': 1.5 });
+          else if (attente.has(p.id)) Object.assign(a, { stroke: 'var(--or)', 'stroke-width': 3 });
+          else if (selection.has(p.id) || choisi === p.id) Object.assign(a, { stroke: '#fff', 'stroke-width': 2.5 });
+          else if (p.nouveau) Object.assign(a, { stroke: '#fff', 'stroke-width': 1.5 });
+          const cherche = `${p.id} ${p.chemin} ${p.branche || ''} ${p.distant || ''}`.toLowerCase();
+          if (!(TESTS[filtre](p) && (!mot || cherche.includes(mot)))) a.class = 'terne';
+          const c = svgEl('circle', a);
+          const titre = svgEl('title'); titre.textContent = `${p.id} · ${p.chemin}`;
+          c.append(titre);
+          svg.append(c);
+        });
+      }
+      y += h + 10;
+    }
+    svg.setAttribute('viewBox', `0 0 ${L} ${y}`);
+  }
+
+  function compteur() {
+    const k = D.compteur;
+    const c = $('compteur');
+    c.replaceChildren(el('b', '', k.presents), el('span', '', `dossiers, carte n°${D.numero} du ${quand(D.le)}`),
+      el('span', 'mut', `${k.avant} sur ${k.avant_nom}`), el('span', 'bas', `▼ ${k.disparus} disparus`),
+      el('span', 'haut', `▲ ${k.nouveaux} nouveaux`));
+    const F = [['tous', 'Tous'], ['proposable', 'Proposables'], ['vivant', 'Vivants'], ['protege', 'Protégés'],
+      ['garder', 'À garder'], ['nouveau', 'Nouveaux'], ['disparu', 'Disparus']];
+    $('filtres').replaceChildren(...F.map(([k2, t]) => {
+      const b = el('button', '', `${t} (${compte(k2)})`);
+      b.dataset.f = k2; b.setAttribute('aria-pressed', String(filtre === k2));
+      return b;
+    }));
+  }
+
+  function bandeau() {
+    const d = plan.carte && plan.carte.derniere;
+    const b = $('bandeau');
+    b.replaceChildren();
+    if (d && d.numero > D.numero && /^https:\/\/[^/]+\//.test(d.lien)) {
+      b.append(`Une carte plus récente existe (n°${d.numero}). `);
+      const a = el('a', '', 'Ouvrir la carte n°' + d.numero);
+      a.href = d.lien + (ESSAI ? '#test' : '');
+      b.append(a, '. Celle-ci reçoit encore tes demandes : la session mesure toujours le disque avant d’agir.');
+    }
+    if (ESSAI) b.append(el('span', '', ' Mode essai (#test) : tes envois sont marqués « test » et ne déclenchent aucun acte.'));
+  }
+
+  function historique() {
+    $('hist').replaceChildren(...(D.historique || []).map((h) => el('li', '',
+      `${h.le ? quand(h.le) : '?'} · ${h.code || ''} · ${h.action || ''}${h.resultat ? ' · ' + h.resultat : ''}${h.texte ? ' · ' + h.texte : ''}`)));
+  }
+
+  function fiche(p) {
+    const nature = p.classe === 'disparu' ? 'disparu' :
+      (p.arbre ? 'arbre de travail' : 'dépôt') + (p.groupe ? ` · groupe ${p.groupe}, ${p.copies} copies${p.racine ? ', racine du groupe' : ''}` : '');
+    const L = p.classe === 'disparu' ? [['chemin', p.chemin], ['état', p.raison]] : [
+      ['chemin', p.chemin], ['nature', nature], ['distant', p.distant || 'aucun'], ['branche', p.branche || '?'],
+      ['dernier commit', `${p.date || '?'} (${p.age})`], ['état', p.etat],
+      ['signes de vie', vivant(p) ? p.vie.join(', ') : 'aucun'],
+      ['classement', `${NOMS[p.classe]} : ${p.raison}`],
+      ['la carte propose', p.classe === 'proposable' ? 'Supprimer : oui' : 'Supprimer : non'],
+    ];
+    const s = $('fiche');
+    const dl = el('dl');
+    for (const [k, v] of L) dl.append(el('dt', '', k), el('dd', '', v));
+    s.replaceChildren(el('h2', '', `${p.id}${p.nouveau ? ' · nouveau' : ''}`), dl);
+    s.append(el('p', 'mut', `Mesuré au scan du ${quand(D.le)}. La session re-mesure tout au moment d’agir.`));
+    const n = notes()[p.id];
+    if (n) s.append(el('p', 'note', typo(n)));
+    const siens = reponses.filter((r) => codesDe(r).includes(p.id) && (ESSAI || !r.test));
+    if (siens.length) {
+      const ul = el('ul', 'envois');
+      for (const r of siens) {
+        const li = el('li');
+        li.append(el('span', 'mut', `${quand(r.recu_a)} · ${r.auteur_nom} · n° ${r.id}`));
+        if (r.test) li.append(el('span', 'test', ' · test'));
+        li.append(el('div', '', r.texte));
+        ul.append(li);
+      }
+      s.append(el('p', 'mut', 'Tes envois pour ce dossier :'), ul);
+    }
+  }
+
+  function formulaire(codes) {
+    const ps = codes.map((c) => par[c]).filter(Boolean);
+    const f = $('formulaire');
+    if (!ps.length) { f.replaceChildren(el('p', 'mut', 'Touche des points pour les ajouter à la sélection.')); return; }
+    if (ps.some((p) => p.classe === 'disparu')) {
+      f.replaceChildren(el('h2', '', 'Ce dossier a disparu'), el('p', 'mut', 'Il n’y a plus rien à faire ici.'));
+      return;
+    }
+    const toutes = (c) => ps.every((p) => p.classe === c);
+    const actes = toutes('proposable');
+    const gardables = ps.every((p) => p.classe !== 'protege');
+    const gardes = ps.every((p) => p.garde);
+    const titre = ps.length === 1 ? `Que faire de ${ps[0].id} ?` : `Sélection : ${ps.length} dossiers`;
+    f.replaceChildren(el('h2', '', titre));
+    if (ps.length > 1) f.append(el('p', 'mut', codes.join(', ')));
+    if (!actes) f.append(el('p', 'mut', ps.some((p) => p.classe === 'protege') ?
+      'La carte ne propose aucune action ici (protégé : zone, usage en cours ou dépôt principal). Ta question part quand même.' :
+      'La carte ne propose pas de supprimer ce qui est à garder. Ta question part quand même.'));
+    const cases = el('div', 'cases');
+    const options = [['supprimer', 'Supprimer', actes], ['archiver', 'Archiver (zip) puis supprimer', actes],
+      ['pousser', 'Pousser d’abord', actes],
+      gardes ? ['ne-plus-garder', 'Ne plus garder', true] : ['garder', 'Garder (ne plus proposer)', gardables]];
+    for (const [k, t, ok] of options) {
+      const l = el('label', ok ? '' : 'off');
+      const i = el('input'); i.type = 'checkbox'; i.value = k; i.disabled = !ok;
+      l.append(i, t); cases.append(l);
+    }
+    const lab = el('label', 'mut', 'Ta question (facultatif)'); lab.htmlFor = 'question';
+    const zone = el('textarea'); zone.id = 'question'; zone.maxLength = 2000; zone.placeholder = 'c’est quoi ça ?';
+    // Le PIN : demandé pour Supprimer et Archiver puis supprimer. Il part à côté du texte, jamais dedans,
+    // et n'est gardé nulle part dans le navigateur : les champs se vident après chaque envoi.
+    const champPin = (id) => {
+      const i = el('input'); i.id = id; i.type = 'password'; i.inputMode = 'numeric'; i.maxLength = 12;
+      i.setAttribute('autocomplete', 'off'); i.setAttribute('pattern', '[0-9]*'); return i;
+    };
+    const pin1 = champPin('pin1'), pin2 = champPin('pin2');
+    const blocPin = el('div', 'pin'); blocPin.hidden = true;
+    const pinCree = () => !!(plan.pin && plan.pin.cree);
+    const besoinPin = () => !ESSAI && !!plan.pin &&
+      [...cases.querySelectorAll('input:checked')].some((i) => i.value === 'supprimer' || i.value === 'archiver');
+    function majPin() {
+      blocPin.hidden = !besoinPin();
+      const l1 = el('label', '', pinCree() ? 'Ton PIN' : 'Crée ton PIN (4 à 12 chiffres). Il sera demandé à chaque suppression.');
+      l1.htmlFor = 'pin1';
+      const enfants = [l1, pin1];
+      if (!pinCree()) { const l2 = el('label', '', 'Retape-le'); l2.htmlFor = 'pin2'; enfants.push(l2, pin2); }
+      blocPin.replaceChildren(...enfants);
+    }
+    const viderPin = () => { pin1.value = ''; pin2.value = ''; };
+    const qui = el('p', 'mut', `Envoyé comme ${moi().nom}.`);
+    const bouton = el('button', 'btn plein', 'Envoyer');
+    const retour = el('div'); retour.setAttribute('role', 'status');
+    f.append(cases, blocPin, lab, zone, qui, bouton, retour);
+    let envoi = '';
+    zone.addEventListener('input', () => { envoi = ''; });
+    cases.addEventListener('change', () => { envoi = ''; majPin(); });
+    bouton.addEventListener('click', async () => {
+      const actions = [...cases.querySelectorAll('input:checked')].map((i) => i.value);
+      const question = zone.value.trim();
+      if (!actions.length && !question) { retour.replaceChildren(el('p', 'erreur', 'Coche une action ou écris une question.')); return; }
+      let pin = '';
+      if (besoinPin()) {
+        pin = pin1.value;
+        if (!/^[0-9]{4,12}$/.test(pin)) { retour.replaceChildren(el('p', 'erreur', 'Ton PIN : 4 à 12 chiffres.')); pin1.focus(); return; }
+        if (!pinCree() && pin2.value !== pin) {
+          viderPin(); retour.replaceChildren(el('p', 'erreur', 'Les deux PIN ne sont pas pareils. Recommence.')); pin1.focus(); return;
+        }
+      }
+      const texte = [codes.length > 1 ? `CODES ${codes.join(' ')}` : '', actions.length ? `ACTIONS ${actions.join(', ')}` : '',
+        question ? `QUESTION ${question.replace(/\s*\|\s*/g, ' / ')}` : ''].filter(Boolean).join(' | ');
+      envoi = envoi || Array.from(crypto.getRandomValues(new Uint8Array(12)), (o) => o.toString(16).padStart(2, '0')).join('');
+      bouton.disabled = true;
+      retour.replaceChildren(el('p', 'mut', 'Envoi en cours…'));
+      try {
+        const corps = { question: codes.length > 1 ? 'LOT' : codes[0], auteur: moi().id, texte, envoi, test: ESSAI };
+        if (pin) corps.pin = pin;
+        viderPin();
+        const r = await demander('POST', corps);
+        reponses.push(r.reponse);
+        envoi = ''; zone.value = '';
+        cases.querySelectorAll('input:checked').forEach((i) => { i.checked = false; });
+        if (r.reponse.pin === 'cree') plan.pin = { cree: true };
+        majPin();
+        const ok = el('div', 'accuse');
+        ok.append(el('b', '', `Reçu à ${quand(r.reponse.recu_a)}`), el('br'), `n° ${r.reponse.id}`, el('br'),
+          ESSAI ? 'Envoi de test : aucun acte ne suit.' :
+            'La session de ménage vérifie le disque (V1 à V5), puis répond sous la fiche et par courriel, avec le lien de la nouvelle carte.');
+        if (r.reponse.pin === 'cree') ok.append(el('br'), 'Ton PIN est créé. Il sera demandé à chaque suppression.');
+        else if (r.reponse.pin === 'ok') ok.append(el('br'), 'PIN vérifié.');
+        retour.replaceChildren(ok);
+        dessiner();
+        if (choisi) fiche(par[choisi]);
+      } catch (erreur) {
+        viderPin();
+        retour.replaceChildren(el('p', 'erreur', erreur.message));
+      }
+      bouton.disabled = false;
+    });
+  }
+
+  async function demander(methode, corps) {
+    let reponse;
+    try {
+      reponse = await fetch(adresse, {
+        method: methode, cache: 'no-store', credentials: 'omit',
+        headers: { 'x-cle-page': cle, ...(corps && { 'content-type': 'application/json' }) },
+        body: corps && JSON.stringify(corps),
+      });
+    } catch {
+      throw new Error('Le service ne répond pas. Rien n’est parti. Réessaie dans quelques minutes.');
+    }
+    const lu = await reponse.json().catch(() => ({}));
+    if (!reponse.ok) throw new Error(lu.erreur || 'Le service a un problème. Rien n’est parti. Réessaie dans quelques minutes.');
+    return lu;
+  }
+
+  let lectures = 0;
+  async function lire() {
+    const avant = ++lectures;
+    try {
+      const recu = await demander('GET');
+      if (avant !== lectures) return;
+      plan = recu.plan;
+      reponses = recu.reponses;
+      bandeau();
+      dessiner();
+      const occupe = document.activeElement && document.activeElement.tagName === 'TEXTAREA';
+      if (choisi && !occupe) fiche(par[choisi]);
+      $('panne').textContent = '';
+    } catch (erreur) {
+      if (avant === lectures) $('panne').textContent = `Notes et envois non affichés. ${erreur.message}`;
+    }
+  }
+
+  $('titre').textContent = document.title = plan.titre;
+  $('intro').replaceChildren(...(plan.intro || []).map((t) => el('p', '', typo(t))));
+  $('fil').textContent = `Tes demandes vont à la session ${plan.questions[0].fil}. Courriel à ${plan.questions[0].notify[0].toUpperCase()}${plan.questions[0].notify.slice(1)}.`;
+  $('carte').addEventListener('click', (ev) => {
+    const id = ev.target.getAttribute && ev.target.getAttribute('data-id');
+    if (!id) return;
+    choisi = id;
+    if (lot && par[id].classe !== 'disparu') { selection.has(id) ? selection.delete(id) : selection.add(id); formulaire([...selection].sort()); }
+    else if (!lot) formulaire([id]);
+    fiche(par[id]);
+    dessiner();
+    if ($('carte').clientWidth < 700) $('fiche').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('carte').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+  });
+  $('filtres').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    filtre = b.dataset.f; compteur(); dessiner();
+  });
+  $('cherche').addEventListener('input', (ev) => { mot = ev.target.value.trim().toLowerCase(); dessiner(); });
+  $('modeLot').addEventListener('click', (ev) => {
+    lot = !lot; selection.clear();
+    ev.target.setAttribute('aria-pressed', String(lot));
+    ev.target.textContent = lot ? 'Sélection en cours : touche des points' : 'Choisir plusieurs points';
+    formulaire(lot ? [] : (choisi ? [choisi] : []));
+    dessiner();
+  });
+  window.addEventListener('resize', dessiner);
+  compteur(); historique(); bandeau(); dessiner();
+  lire();
+  setInterval(() => { if (!document.hidden) lire(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) lire(); });
+})();
+</script>
+</body>
+</html>

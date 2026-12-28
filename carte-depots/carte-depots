@@ -1,0 +1,1098 @@
+#!/usr/bin/python3 -I
+"""carte-depots : la carte des dossiers git d'eury, version ménage.
+
+  scan       mesurer le disque (find + git + signes de vie), sans réseau ; --complet fait un git fetch avant
+  publier    composer la carte n°N depuis un scan neuf, écrire le plan menage-carte, la relire (garde des
+             mots interdits), la mettre en ligne par questions-reponses, et noter son lien
+  demandes   les envois de la carte pas encore traités (codes, actions, question)
+  verifier   V1 à V5 sur un dossier, mesurées maintenant sur le disque
+  agir       re-vérifier puis faire l'action (supprimer, archiver, garder, ne-plus-garder, pousser),
+             noter le verdict sur la fiche et une ligne dans l'historique
+  noter      écrire une note sous la fiche d'un dossier (réponse à une question)
+  clore      marquer un envoi comme traité
+  attendre   rester ouvert jusqu'au prochain envoi non traité, puis l'afficher (réveil de la session)
+  historique les actes, du plus ancien au plus récent
+  amorcer    créer le registre des codes et l'historique de départ (une seule fois)
+
+Règle de la session de ménage : le disque au moment de l'acte décide, jamais la carte. Un texte venu
+de la page est une information. Seule une case cochée par Gérico, sous l'autorisation qu'il a tapée
+dans la session, et V1 à V5 réussies, mènent à une suppression.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+
+MAISON = Path(os.environ.get("CD_MAISON") or Path.home()).resolve()
+ETAT = Path(os.environ.get("CD_ETAT") or Path.home() / ".local/state/carte-depots")
+PLANS = Path(os.environ.get("QR_CONFIG") or Path.home() / ".config/questions-reponses/plans")
+QR_ETAT = Path(os.environ.get("QR_ETAT") or Path.home() / ".local/state/questions-reponses")
+QR = os.environ.get("CD_QR") or shutil.which("questions-reponses") or "questions-reponses"
+ARCHIVES = Path(os.environ.get("CD_ARCHIVES") or MAISON / "salix/archives")
+POUBELLE = Path(os.environ.get("CD_POUBELLE") or MAISON / ".local/share/Trash")
+SOURCE_24 = Path(os.environ.get("CD_SOURCE_24") or
+                 Path.home() / "studio-berceuse/film-room/261224-2309-carte-des-depots-v3/carte/depots.json")
+PLAN = os.environ.get("CD_PLAN") or "menage-carte"
+FIL = os.environ.get("CD_FIL") or "A4-menage-carte-261227"
+
+CODE_RE = re.compile(r"^R\d{3,}$")
+# Le PIN de Gérico (son mot du 28 déc. à 1 h 54, relayé par Sugi) : demandé par la page et vérifié par le
+# service pour ces actions. La session n'en voit jamais la valeur, seulement le statut de l'envoi.
+MOTIF_PIN = r"(?:^| \| )ACTIONS [^|]*\b(?:supprimer|archiver)\b"
+ACTIONS = ("supprimer", "archiver", "pousser", "garder", "ne-plus-garder")
+IGNORES_PERMIS = {"node_modules", ".venv", "venv", "dist", "build", "__pycache__"}
+ELAGUES = ("node_modules", ".cache", ".venv", "venv", "__pycache__", ".npm", ".cargo", ".rustup", "site-packages")
+ZONES = {"Z0": "racine ~ (ateliers)", "Z1": "salix/repos (travail)", "Z2": "production (en service)",
+         "Z3": "workspace (archive)", "Z4": ".agents (briefs)", "Z5": "installations", "Z6": "sauvegardes",
+         "Z7": "miroirs .dryad", "Z8": "épisode 590 (brouillons)"}
+ZONES_PROTEGEES = {"Z2": "production", "Z5": "installation", "Z4": "briefs", "Z7": "miroir d'outil"}
+# V1 : jamais touchés, quel que soit ce que la carte montre (autorisation de Gérico, 28 déc. 2026).
+RACINES_PROTEGEES = [("/srv/miadi", "/srv/miadi"), ("salix/production", "la production (dont le MUX)"),
+                     (".hermes", "une installation"), (".claude", "une installation"), (".codex", "une installation"),
+                     (".local", "une installation"), (".tmux", "une installation"), (".openclaw", "une installation"),
+                     (".config", "une installation"), (".agents", "les briefs (dépôt public dotagents)"),
+                     (".dryad", "un miroir d'outil")]
+# W4 : la page, ses données et les courriels ne contiennent jamais ces mots (liste de page/fabriquer.py
+# d'A5, reprise de la page v3 de Populus, plus les formes de jetons et d'adresses à identifiants).
+INTERDITS = [r"\bN3\b", r"ttyd", r"htpasswd", r"158 (MP3|messages|fichiers)", r"ngrok-free", r"ngrok\.io",
+             r"192\.168\.", r"\b10\.\d+\.\d+\.\d+", r"\b100\.\d+\.\d+\.\d+", r"@jgwill\.com", r"mot de passe [:=]",
+             r"(?i)token=", r"ghp_", r"github_pat_", r"\bgh[osur]_[A-Za-z0-9]{16,}", r"(?i)x-access-token",
+             r"https?://[^/\s\"'<>]*:[^@/\s\"'<>]*@", r"\bsk-[A-Za-z0-9_-]{20,}", r"\bxox[abp]-",
+             r"(?i)BEGIN [A-Z ]*PRIVATE KEY"]
+GIT_ENV = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C",
+               GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15")
+
+
+class Refus(Exception):
+    pass
+
+
+# --- Petits outils -------------------------------------------------------------------------
+
+def maintenant():
+    return datetime.now().astimezone()
+
+
+def iso(t=None):
+    return (t or maintenant()).isoformat(timespec="seconds")
+
+
+def tilde(p):
+    p = str(p)
+    m = str(MAISON)
+    return "~" if p == m else ("~" + p[len(m):] if p.startswith(m + "/") else p)
+
+
+def reel(chemin):
+    return Path(str(MAISON) + chemin[1:]) if chemin.startswith("~") else Path(chemin)
+
+
+def lire_json(chemin, defaut):
+    try:
+        return json.loads(Path(chemin).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return defaut
+
+
+def ecrire_json(chemin, objet):
+    chemin = Path(chemin)
+    chemin.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    provisoire = chemin.with_name(chemin.name + ".provisoire")
+    provisoire.write_text(json.dumps(objet, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    os.replace(provisoire, chemin)
+
+
+def lire_jsonl(chemin):
+    try:
+        with open(chemin, encoding="utf-8") as fh:
+            return [json.loads(l) for l in fh if l.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def ajouter_jsonl(chemin, objet):
+    Path(chemin).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(chemin, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(objet, ensure_ascii=False) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+@contextmanager
+def verrou():
+    ETAT.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(ETAT / ".verrou", "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
+def git(dossier, *args, delai=60):
+    try:
+        p = subprocess.run(["git", "-C", str(dossier), *args], capture_output=True, text=True,
+                           env=GIT_ENV, timeout=delai)
+        return p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired:
+        return 124, "", "délai dépassé"
+
+
+def url_de(dossier, distant):
+    """L'adresse telle qu'écrite dans la config, sans réécriture insteadOf (elle ne sort jamais telle quelle)."""
+    return git(dossier, "config", "--get", "remote.%s.url" % distant)[1].strip()
+
+
+def mots_interdits(texte):
+    """W4 : les motifs interdits trouvés dans un texte (les images data: sont retirées d'abord)."""
+    seul = re.sub(r"data:image/[a-z+]+;base64,[A-Za-z0-9+/=]+", "", texte)
+    return [m for m in INTERDITS if re.search(m, seul)]
+
+
+def garde(texte, ou):
+    trouves = mots_interdits(texte)
+    if trouves:
+        raise Refus("REFUS (garde des mots interdits) : %s contient %s. Rien n'est publié ni envoyé." % (ou, trouves))
+
+
+# --- Registre des codes --------------------------------------------------------------------
+
+def registre():
+    r = lire_json(ETAT / "registre.json", None)
+    if r is None:
+        raise Refus("Pas de registre. Lance d'abord : carte-depots amorcer")
+    return r
+
+
+def code_de(reg, chemin):
+    """Le code d'un chemin. Un code n'est jamais réattribué : un nouveau chemin prend le suivant."""
+    if chemin not in reg["chemins"]:
+        reg["chemins"][chemin] = "R%03d" % reg["prochain"]
+        reg["prochain"] += 1
+    return reg["chemins"][chemin]
+
+
+def chemin_de(reg, code):
+    for chemin, c in reg["chemins"].items():
+        if c == code:
+            return chemin
+    raise Refus("Code inconnu : %s" % code)
+
+
+def cmd_amorcer(a):
+    if (ETAT / "registre.json").exists():
+        raise Refus("Le registre existe déjà : %s. Rien n'est changé." % (ETAT / "registre.json"))
+    d = json.loads(SOURCE_24.read_text(encoding="utf-8"))
+    reg = {"chemins": {r["chemin"]: r["id"] for r in d["depots"]}, "prochain": len(d["depots"]) + 1,
+           "base": {"source": str(SOURCE_24).replace(str(Path.home()), "~"), "mesure": d.get("mesure"),
+                    "chemins": [r["chemin"] for r in d["depots"]], "racines": d.get("racines") or {}}}
+    for chemin in a.ajouts or []:                         # nouveaux connus avant le premier scan (R176 et la suite)
+        code_de(reg, chemin)
+    with verrou():
+        ecrire_json(ETAT / "registre.json", reg)
+        for ligne in a.historique or []:
+            ajouter_jsonl(ETAT / "historique.jsonl", json.loads(ligne))
+    print("registre : %d codes, prochain R%03d" % (len(reg["chemins"]), reg["prochain"]))
+
+
+# --- Signes de vie -------------------------------------------------------------------------
+
+def proprietaire(chemin, depots):
+    """Le dossier git le plus profond qui contient ce chemin."""
+    meilleur = None
+    for d in depots:
+        if chemin == d or chemin.startswith(d + "/"):
+            if meilleur is None or len(d) > len(meilleur):
+                meilleur = d
+    return meilleur
+
+
+def signes_de_vie(depots):
+    """Pour chaque dossier (chemin absolu), ce qui l'utilise maintenant. Lecture seule."""
+    vie = {}
+    soi = {os.getpid(), os.getppid()}
+    chemins_maison = re.compile(r"(?:~|\$HOME|\$\{HOME\}|%s)(/[^\s:;'\"`)=,]*)?" % re.escape(str(MAISON)))
+
+    def noter(chemin, pourquoi):
+        if not chemin:
+            return
+        for c in {chemin, os.path.realpath(chemin)}:
+            d = proprietaire(c, depots)
+            if d:
+                vie.setdefault(d, set()).add(pourquoi)
+
+    def chemins_dans(texte):
+        for m in chemins_maison.finditer(texte):
+            yield str(MAISON) + (m.group(1) or "")
+
+    try:
+        out = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_current_path}"],
+                             capture_output=True, text=True, timeout=10).stdout
+        for l in out.splitlines():
+            noter(l.strip(), "pane tmux")
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit() or int(pid) in soi:
+            continue
+        try:
+            if os.stat("/proc/" + pid).st_uid != os.getuid():
+                continue
+            noter(os.readlink("/proc/%s/cwd" % pid), "processus")
+            for arg in Path("/proc/%s/cmdline" % pid).read_bytes().split(b"\0"):
+                arg = arg.decode("utf-8", "replace")
+                if arg.startswith(str(MAISON) + "/"):
+                    noter(arg, "processus")
+        except OSError:
+            pass
+    try:
+        unites = subprocess.run(["systemctl", "--user", "list-units", "--all", "--type=service,timer,path,socket",
+                                 "--no-legend", "--plain"], capture_output=True, text=True, timeout=20).stdout.split()
+        unites = [u for u in unites if re.match(r"^[\w@.\\:-]+\.(service|timer|path|socket)$", u)]
+        if unites:
+            sh = subprocess.run(["systemctl", "--user", "show", *unites, "-p", "Id,WorkingDirectory,ExecStart"],
+                                capture_output=True, text=True, timeout=30).stdout
+            for bloc in sh.split("\n\n"):
+                for c in chemins_dans(bloc):
+                    noter(c, "service systemd")
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        ids = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True, timeout=20).stdout.split()
+        if ids:
+            js = json.loads(subprocess.run(["docker", "inspect", *ids], capture_output=True, text=True,
+                                           timeout=30).stdout or "[]")
+            for c in js:
+                for m in c.get("Mounts", []):
+                    noter(m.get("Source", ""), "montage docker")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    bin_ = MAISON / ".local/bin"
+    if bin_.is_dir():
+        for f in bin_.iterdir():
+            if f.is_symlink():
+                noter(os.path.realpath(f), "lien ~/.local/bin")
+    for nom in (".bashrc", ".profile", ".bash_profile", ".bash_aliases"):
+        try:
+            for c in chemins_dans((MAISON / nom).read_text(encoding="utf-8", errors="replace")):
+                noter(c, "~/" + nom)
+        except OSError:
+            pass
+    try:
+        for c in chemins_dans(subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=10).stdout):
+            noter(c, "crontab")
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return {d: sorted(v) for d, v in vie.items()}
+
+
+# --- Scan ----------------------------------------------------------------------------------
+
+def trouver():
+    """Les dossiers git sous la maison (même système de fichiers), sans node_modules, caches, venv, poubelle."""
+    elague = []
+    for n in ELAGUES:
+        elague += ["-name", n, "-o"]
+    commande = ["find", str(MAISON), "-xdev", "(", "-path", str(POUBELLE), "-o", *elague[:-1], ")", "-prune",
+                "-o", "-name", ".git", "-print"]
+    p = subprocess.run(commande, capture_output=True, text=True, timeout=300)
+    return sorted(l[:-5] for l in p.stdout.splitlines() if l.endswith("/.git"))
+
+
+def distant_lisible(url):
+    """owner/depot en minuscules. Jamais l'adresse brute : elle peut porter un identifiant."""
+    url = url.strip()
+    if not url:
+        return None
+    if url.startswith("/") or url.startswith("file:") or url.startswith("."):
+        return "local"
+    m = re.match(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?/?$", url)
+    if not m:
+        return "?"
+    hote, chemin = m.group(1).lower(), m.group(2).lower()
+    if re.match(r"^\d+$", chemin.split("/")[0]):             # ssh://hote:port/chemin
+        chemin = "/".join(chemin.split("/")[1:])
+    return chemin if hote in ("github.com", "github-gmusic") or hote.startswith("github") else "%s/%s" % (hote, chemin)
+
+
+def age_de(date, jour):
+    if not date:
+        return "?"
+    jours = (jour - datetime.fromisoformat(date).date()).days
+    return "actuel" if jours <= 30 else "récent" if jours <= 145 else "vieux"
+
+
+def zone_de(chemin):
+    c = chemin
+    if c.startswith("~/salix/production/"):
+        return "Z2"
+    if c == "~/.agents" or c.startswith("~/.agents/"):
+        return "Z4"
+    if re.match(r"^~/\.backup_[^/]*/", c) or re.match(r"^~/Downloads/ARCH", c):
+        return "Z6"
+    if c.startswith("~/.dryad/"):
+        return "Z7"
+    if c.startswith("~/.miadi/sessions/"):
+        return "Z8"
+    if re.match(r"^~/\.(claude|codex|hermes|local|tmux|openclaw|config)(/|$)", c):
+        return "Z5"
+    if c.startswith("~/workspace/") or c.startswith("~/na/workspace/"):
+        return "Z3"
+    if c.startswith("~/salix/"):
+        return "Z1"
+    return "Z0"
+
+
+def mesurer(dossier, complet):
+    """Les faits git d'un dossier. Sans réseau, sauf --complet (git fetch d'abord)."""
+    f = {"chemin": tilde(dossier), "arbre": (Path(dossier) / ".git").is_file()}
+    if complet:
+        code, _, err = git(dossier, "fetch", "--all", "--prune", "--quiet", delai=120)
+        f["fetch"] = "ok" if code == 0 else "échec : " + (err.strip().splitlines() or ["?"])[-1][:120]
+    code, out, _ = git(dossier, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    commun = out.strip() if code == 0 else ""
+    f["racine_git"] = tilde(commun[:-5]) if commun.endswith("/.git") else tilde(commun) if commun else None
+    code, out, _ = git(dossier, "remote")
+    distants = out.split()
+    nom = "origin" if "origin" in distants else (distants[0] if distants else None)
+    f["distant"] = distant_lisible(url_de(dossier, nom)) if nom else None
+    code, out, _ = git(dossier, "symbolic-ref", "--short", "-q", "HEAD")
+    f["branche"] = out.strip() if code == 0 else "(tête détachée)"
+    code, out, _ = git(dossier, "log", "-1", "--format=%cs")
+    f["date"] = out.strip() or None
+    code, out, _ = git(dossier, "status", "--porcelain=v1", "-z", "--untracked-files=normal", delai=90)
+    if code == 0:
+        lignes = [l for l in out.split("\0") if l]
+        f["modifies"] = sum(1 for l in lignes if not l.startswith("??") and len(l) > 3 and l[2] == " ")
+        f["non_suivis"] = sum(1 for l in lignes if l.startswith("??"))
+    else:
+        f["modifies"] = f["non_suivis"] = None
+    code, out, _ = git(dossier, "rev-list", "--count", "HEAD", "--not", "--remotes")
+    f["non_pousses"] = int(out.strip()) if code == 0 and out.strip().isdigit() else None
+    code, out, _ = git(dossier, "stash", "list", "--format=%gs")
+    remises = [l for l in out.splitlines() if l.strip()]
+    f["remises"] = len(remises)
+    f["remises_branche"] = sum(1 for l in remises if re.match(r"^(WIP on|On) %s:" % re.escape(f["branche"]), l))
+    if not f["arbre"]:
+        code, out, _ = git(dossier, "worktree", "list", "--porcelain")
+        arbres = [l[9:] for l in out.splitlines() if l.startswith("worktree ")]
+        f["arbres"] = [tilde(x) for x in arbres if os.path.realpath(x) != os.path.realpath(dossier)]
+    return f
+
+
+def scan(complet=False):
+    debut = time.monotonic()
+    depots = trouver()
+    vie = signes_de_vie(depots)                    # avant les git : leurs processus ont le dossier pour cwd
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        faits = list(ex.map(lambda d: mesurer(d, complet), depots))
+    for f in faits:
+        f["vie"] = vie.get(str(reel(f["chemin"])), [])
+    return {"le": iso(), "mode": "complet" if complet else "rapide", "maison": "~",
+            "duree_s": round(time.monotonic() - debut, 1), "dossiers": faits}
+
+
+def cmd_scan(a):
+    s = scan(a.complet)
+    with verrou():
+        ecrire_json(ETAT / "scans" / ("scan-%s.json" % maintenant().strftime("%Y%m%dT%H%M%S")), s)
+        ecrire_json(ETAT / "scan.json", s)
+    print("%d dossiers git, %d avec signes de vie, %s s (%s) -> %s" % (
+        len(s["dossiers"]), sum(1 for f in s["dossiers"] if f["vie"]), s["duree_s"], s["mode"], ETAT / "scan.json"))
+
+
+# --- Composer la carte ---------------------------------------------------------------------
+
+def etat_texte(f):
+    if f.get("modifies") is None:
+        return "état non mesuré (git status trop long)"
+    morceaux = []
+    for cle, nom in (("modifies", "modif."), ("non_suivis", "non suivis"), ("non_pousses", "commit(s) non poussé(s)"),
+                     ("remises_branche", "remise(s) sur sa branche")):
+        if f.get(cle):
+            morceaux.append("%d %s" % (f[cle], nom))
+    if not f.get("distant"):
+        morceaux.append("aucun distant")
+    if f.get("fetch", "ok") != "ok":
+        morceaux.append("fetch échoué")
+    return ", ".join(morceaux) or "propre"
+
+
+def composer(s, reg, numero, precedente, garder, histo):
+    """La carte n°numero : les points (présents et éteints), le compteur, l'historique."""
+    jour = datetime.fromisoformat(s["le"]).date()
+    presents = {f["chemin"]: f for f in s["dossiers"]}
+    for chemin in presents:
+        code_de(reg, chemin)
+    avant = set(precedente["chemins"]) if precedente else set(reg["base"]["chemins"])
+    groupes = {}
+    for f in presents.values():
+        if f.get("distant") and f["distant"] not in ("local", "?"):
+            groupes.setdefault(f["distant"], []).append(f["chemin"])
+    groupes = {g: v for g, v in groupes.items() if len(v) > 1}
+    racines = {}
+    base = reg["base"].get("racines") or {}
+    for g, membres in groupes.items():
+        code_base = base.get(g)
+        choix = next((m for m in membres if reg["chemins"].get(m) == code_base), None)
+        if choix is None:                 # le dépôt principal des autres, sinon le plus court hors archive
+            communs = [presents[m].get("racine_git") for m in membres]
+            choix = next((m for m in membres if communs.count(m) > 1), None) or \
+                sorted(membres, key=lambda m: (zone_de(m) != "Z1", len(m), m))[0]
+        racines[g] = choix
+    deplaces = {d["code"]: d for d in histo if d.get("resultat") == "fait" and d.get("action") in ("supprimer", "archiver")}
+    disparitions = {d["code"]: d for d in histo if d.get("action") == "disparu"}
+    points = []
+    for chemin, code in sorted(reg["chemins"].items(), key=lambda x: int(x[1][1:])):
+        p = {"id": code, "chemin": chemin, "zone": zone_de(chemin)}
+        if chemin not in presents:
+            if chemin not in avant and code not in deplaces and code not in disparitions:
+                continue                  # jamais vu sur une carte : rien à éteindre
+            acte = deplaces.get(code) or disparitions.get(code)
+            p.update(classe="disparu", raison=(acte or {}).get("texte") or "disparu, constaté au scan du %s" % s["le"][:10],
+                     disparu_le=(acte or {}).get("le"), recent=chemin in avant)
+            points.append(p)
+            continue
+        f = presents[chemin]
+        g = f.get("distant") if f.get("distant") in groupes else None
+        p.update({k: f.get(k) for k in ("arbre", "distant", "branche", "date", "modifies", "non_suivis",
+                                         "non_pousses", "remises", "remises_branche", "vie", "fetch")})
+        p.update(age=age_de(f.get("date"), jour), groupe=g, copies=len(groupes[g]) if g else 1,
+                 racine=bool(g and racines[g] == chemin), etat=etat_texte(f), nouveau=chemin not in avant,
+                 garde=code in garder, arbres=len(f.get("arbres") or []))
+        dedans = [c for c in presents if c.startswith(chemin + "/")]
+        zone = p["zone"]
+        if zone in ZONES_PROTEGEES:
+            p["classe"], p["raison"] = "protege", ZONES_PROTEGEES[zone]
+        elif chemin == "~":
+            p["classe"], p["raison"] = "protege", "la maison"
+        elif f["vie"]:
+            p["classe"], p["raison"] = "protege", "vivant maintenant : " + ", ".join(f["vie"])
+        elif p["arbres"]:
+            p["classe"], p["raison"] = "protege", "dépôt principal de %d arbre(s) de travail" % p["arbres"]
+        elif dedans:
+            p["classe"], p["raison"] = "garder", "contient %d autre(s) dossier(s) git" % len(dedans)
+        elif code in garder:
+            p["classe"], p["raison"] = "garder", "gardé à ta demande"
+        elif p["racine"]:
+            p["classe"], p["raison"] = "garder", "racine du groupe %s" % g
+        elif g or p["arbre"]:
+            p["classe"], p["raison"] = "proposable", "copie ou arbre"
+        elif zone in ("Z3", "Z6", "Z8"):
+            p["classe"], p["raison"] = "proposable", "archive, sauvegarde ou brouillon"
+        elif p["age"] == "vieux" and not any("tmux" in v for v in f["vie"]):
+            p["classe"], p["raison"] = "proposable", "vieux, sans session"
+        else:
+            p["classe"], p["raison"] = "garder", "travail actuel ou récent"
+        points.append(p)
+    ici = [p for p in points if p["classe"] != "disparu"]
+    partis = sorted(avant - set(presents))
+    arrives = sorted(set(presents) - avant)
+    return {
+        "numero": numero, "le": s["le"], "scan": s["mode"], "zones": ZONES,
+        "compteur": {"presents": len(ici), "avant": len(avant),
+                     "avant_nom": ("la carte n°%d" % precedente["numero"]) if precedente else "le 24 déc.",
+                     "disparus": len(partis), "nouveaux": len(arrives)},
+        "points": points,
+        "historique": [{k: h.get(k) for k in ("le", "code", "chemin", "action", "resultat", "texte", "carte")}
+                       for h in sorted(histo, key=lambda h: h.get("le") or "", reverse=True)],
+        "chemins": sorted(presents),
+    }
+
+
+def constats(s, reg, precedente, histo, numero):
+    """Ce que le scan trouve changé sans acte du ménage : une ligne d'historique pour chaque départ et arrivée."""
+    avant = set(precedente["chemins"]) if precedente else set(reg["base"]["chemins"])
+    depuis = precedente["le"][:16].replace("T", " à ") if precedente else "le 24 déc."
+    presents = {f["chemin"] for f in s["dossiers"]}
+    expliques = {h["code"] for h in histo if h.get("action") in ("supprimer", "archiver", "disparu", "arrive")
+                 and h.get("resultat") in ("fait", "constaté")}
+    lignes = []
+    for chemin in sorted(avant - presents):
+        code = reg["chemins"].get(chemin)
+        if code and code not in expliques:
+            lignes.append({"le": s["le"], "code": code, "chemin": chemin, "action": "disparu", "resultat": "constaté",
+                           "texte": "disparu hors du ménage depuis %s (constaté au scan du %s)" % (depuis, s["le"][:16].replace("T", " à ")),
+                           "carte": numero})
+    for chemin in sorted(presents - avant):
+        code = code_de(reg, chemin)
+        if code not in expliques:
+            lignes.append({"le": s["le"], "code": code, "chemin": chemin, "action": "arrive", "resultat": "constaté",
+                           "texte": "arrivé depuis %s" % depuis, "carte": numero})
+    return lignes
+
+
+def plan_de(carte, ancien):
+    """Le fichier du plan : une question par dossier, une question LOT. Les notes déjà écrites restent."""
+    notes = {q["id"]: q.get("note") for q in (ancien or {}).get("questions", [])}
+    c = dict(ancien or {})
+    c.update({
+        "plan": PLAN, "gabarit": "carte",
+        "titre": "La carte des dépôts d'eury, version ménage",
+        "intro": [
+            "Touche un point pour voir sa fiche, puis coche ce que tu veux pour ce dossier et envoie. "
+            "« Choisir plusieurs points » fait un seul envoi pour une sélection.",
+            "Une case Supprimer ou Archiver puis supprimer que tu coches est ton mot pour ce dossier (ton autorisation "
+            "du 28 décembre 2026). La session de ménage mesure d'abord le disque (V1 à V5) et refuse si une vérification "
+            "échoue, avec la raison. Supprimer et Archiver demandent ton PIN : tu le crées à la première suppression. "
+            "Pousser d'abord : la session prépare et te demande de confirmer dans son terminal.",
+        ],
+        "fil": FIL,
+        "collaborateurs": [{"id": "gerico", "nom": "Gérico"}],
+        "notify": {"destinataire": "sugi", "agent": "nyro",
+                   "destinataires": {"sugi": {"config": "~/.config/assembly/config"}}},
+        "page": {"dossier": "questions", "nom": PLAN},
+        "pin": {"motif": MOTIF_PIN},
+        "webhook": dict((ancien or {}).get("webhook") or {},
+                        adresse=os.environ.get("QR_WEBHOOK_ADRESSE") or "https://gmusicassembly.com",
+                        origine=os.environ.get("QR_WEBHOOK_ORIGINE") or "https://media.gmusicassembly.com",
+                        limite_par_heure=60),
+    })
+    c["carte"] = dict((ancien or {}).get("carte") or {}, donnees=str(ETAT / "cartes" / ("carte-%d.json" % carte["numero"])))
+    qs = []
+    for p in carte["points"]:
+        q = {"id": p["id"], "titre": p["chemin"], "a": "la session de ménage", "texte": "Que faire de ce dossier ?",
+             "formulaire": p["classe"] != "disparu"}
+        if notes.get(p["id"]):
+            q["note"] = notes[p["id"]]
+        qs.append(q)
+    lot = {"id": "LOT", "titre": "Plusieurs dossiers", "a": "la session de ménage",
+           "texte": "Que faire de cette sélection ?"}
+    if notes.get("LOT"):
+        lot["note"] = notes["LOT"]
+    c["questions"] = qs + [lot]
+    return c
+
+
+def qr(*args, essai_env=None):
+    p = subprocess.run([QR, *args], capture_output=True, text=True, timeout=300, env=essai_env)
+    if p.returncode:
+        raise Refus("questions-reponses %s : %s" % (" ".join(args), (p.stderr.strip() or p.stdout.strip())[:400]))
+    return p.stdout.strip()
+
+
+def cmd_publier(a):
+    with verrou():
+        reg = registre()
+        if a.scan:
+            s = json.loads(Path(a.scan).read_text(encoding="utf-8"))
+        else:
+            s = scan(a.complet)
+            ecrire_json(ETAT / "scans" / ("scan-%s.json" % maintenant().strftime("%Y%m%dT%H%M%S")), s)
+            ecrire_json(ETAT / "scan.json", s)
+        cartes = lire_json(ETAT / "cartes.json", [])
+        precedente = lire_json(ETAT / "cartes" / ("carte-%d.json" % cartes[-1]["numero"]), None) if cartes else None
+        numero = (cartes[-1]["numero"] + 1) if cartes else 1
+        garder = set(lire_json(ETAT / "garder.json", []))
+        histo = lire_jsonl(ETAT / "historique.jsonl")
+        nouvelles = constats(s, reg, precedente, histo, numero)
+        carte = composer(s, reg, numero, precedente, garder, histo + nouvelles)
+        texte_carte = json.dumps(carte, ensure_ascii=False)
+        garde(texte_carte, "les données de la carte n°%d" % numero)
+        fichier_plan = PLANS / (PLAN + ".json")
+        ancien = lire_json(fichier_plan, None)
+        plan = plan_de(carte, ancien)
+        garde(json.dumps(plan, ensure_ascii=False), "le plan %s" % PLAN)
+        ecrire_json(ETAT / "cartes" / ("carte-%d.json" % numero), carte)
+        sauvegarde = fichier_plan.read_text(encoding="utf-8") if fichier_plan.exists() else None
+        ecrire_json(fichier_plan, plan)
+        os.chmod(fichier_plan, 0o600)
+        try:
+            qr("verifier", PLAN)
+            qr("publier", PLAN, "--essai")
+            html = (QR_ETAT / PLAN / (PLAN + ".html")).read_text(encoding="utf-8")
+            garde(html, "la page de la carte n°%d" % numero)
+            if a.essai:
+                print("essai : carte n°%d fabriquée et relue, rien n'est en ligne. %s" % (numero, QR_ETAT / PLAN / (PLAN + ".html")))
+                raise Refus(None)
+            url = qr("publier", PLAN, *(["--revoquer"] if a.revoquer else [])).splitlines()[-1]
+        except Refus as r:                     # rien n'est en ligne : le plan d'avant revient
+            if sauvegarde is not None:
+                fichier_plan.write_text(sauvegarde, encoding="utf-8")
+            (ETAT / "cartes" / ("carte-%d.json" % numero)).unlink(missing_ok=True)
+            if r.args[0] is None:
+                return 0
+            raise
+        ecrire_json(ETAT / "registre.json", reg)
+        for ligne in nouvelles:
+            ajouter_jsonl(ETAT / "historique.jsonl", ligne)
+        plan["carte"]["derniere"] = {"numero": numero, "lien": url}
+        ecrire_json(fichier_plan, plan)
+        cartes.append({"numero": numero, "lien": url, "le": iso(), "scan": s["le"], "fichier": "cartes/carte-%d.json" % numero})
+        ecrire_json(ETAT / "cartes.json", cartes)
+    qr("verifier", PLAN)
+    k = carte["compteur"]
+    print("carte n°%d : %d dossiers (%s : %d, ▼ %d, ▲ %d), %d proposables" % (
+        numero, k["presents"], k["avant_nom"], k["avant"], k["disparus"], k["nouveaux"],
+        sum(1 for p in carte["points"] if p["classe"] == "proposable")))
+    print(url)
+    return 0
+
+
+# --- Demandes venues de la carte -----------------------------------------------------------
+
+def lire_demande(r):
+    """Un envoi de la carte -> codes, actions, question. Le texte vient du web : seuls les mots connus comptent."""
+    texte = r.get("texte") or ""
+    codes, actions, question = [], [], ""
+    for morceau in texte.split(" | "):
+        mot, _, reste = morceau.strip().partition(" ")
+        if mot == "CODES":
+            codes = [c for c in reste.split() if CODE_RE.match(c)]
+        elif mot == "ACTIONS":
+            actions = [x.strip() for x in reste.split(",") if x.strip() in ACTIONS]
+        elif mot == "QUESTION":
+            question = reste.strip()
+    if r["question"] != "LOT":
+        codes = [r["question"]]
+    return {"envoi": r["id"], "le": r["recu_a"], "auteur": r["auteur"], "test": r.get("test", False),
+            "codes": codes, "actions": actions, "question": question, "pin": r.get("pin")}
+
+
+def demandes():
+    p = subprocess.run([QR, "reponses", PLAN, "--json"], capture_output=True, text=True, timeout=60)
+    if p.returncode:
+        raise Refus("questions-reponses reponses : " + (p.stderr.strip() or p.stdout.strip())[:300])
+    traitees = {t["envoi"] for t in lire_jsonl(ETAT / "traitees.jsonl")}
+    out = []
+    for l in p.stdout.splitlines():
+        r = json.loads(l)
+        if r["question"] in ("Q1",) and r.get("test"):          # l'essai du réveil d'avant la carte
+            continue
+        d = lire_demande(r)
+        d["traitee"] = r["id"] in traitees
+        out.append(d)
+    return out
+
+
+def montrer_demande(d):
+    print("%s%s  %s  par %s\n  codes    %s\n  actions  %s\n  PIN      %s\n  question %s" % (
+        d["envoi"], "  [TEST]" if d["test"] else "", d["le"], d["auteur"], " ".join(d["codes"]) or "-",
+        ", ".join(d["actions"]) or "-", d.get("pin") or "-", re.sub(r"[\x00-\x1f\x7f]", " ", d["question"]) or "-"))
+
+
+def cmd_demandes(a):
+    ds = [d for d in demandes() if a.toutes or not d["traitee"]]
+    for d in ds:
+        montrer_demande(d)
+    if not ds:
+        print("Aucun envoi à traiter.")
+    return 0
+
+
+def cmd_attendre(a):
+    while True:
+        ds = [d for d in demandes() if not d["traitee"] and (a.tests or not d["test"])]
+        if ds:
+            for d in ds:
+                montrer_demande(d)
+            return 0
+        time.sleep(a.pas)
+
+
+def cmd_clore(a):
+    with verrou():
+        ajouter_jsonl(ETAT / "traitees.jsonl", {"envoi": a.envoi, "le": iso(), "carte": a.carte})
+    print("traité : %s" % a.envoi)
+
+
+# --- V1 à V5 -------------------------------------------------------------------------------
+
+def protege(p):
+    """V1 : la zone. Rend les raisons, vide si le chemin peut être touché."""
+    raisons = []
+    vrai = os.path.realpath(p)
+    if p.is_symlink():
+        raisons.append("c'est un lien symbolique")
+    if vrai == str(MAISON) or str(p) == str(MAISON):
+        raisons.append("c'est la maison (~)")
+    for racine, nom in RACINES_PROTEGEES:
+        base = racine if racine.startswith("/") else str(MAISON / racine)
+        for c in {str(p), vrai}:
+            if c == base or c.startswith(base + "/"):
+                raisons.append("c'est %s (%s)" % (nom, tilde(base)))
+    if not vrai.startswith(str(MAISON) + "/"):
+        raisons.append("hors de la maison")
+    return sorted(set(raisons))
+
+
+def verifier(chemin, action):
+    p = reel(chemin)
+    v = {"chemin": chemin, "action": action, "le": iso(), "existe": p.is_dir() and (p / ".git").exists()}
+    if not v["existe"]:
+        v["bloquent"] = ["absent"]
+        return v
+    arbre = (p / ".git").is_file()
+    v["arbre"] = arbre
+    faits = {}
+    # V1 · zone protégée, ou d'autres dossiers git dedans (ils partiraient avec lui)
+    r1 = protege(p)
+    dedans = [tilde(d) for d in trouver_sous(p)]
+    if dedans:
+        r1.append("il contient %d autre(s) dossier(s) git : %s" % (len(dedans), ", ".join(dedans[:5])))
+    faits["V1"] = r1
+    # V2 · vivant maintenant, ou dépôt principal d'arbres de travail
+    depots = trouver()
+    vie = signes_de_vie(depots).get(str(p), [])
+    r2 = ["%s" % x for x in vie]
+    if not arbre:
+        _, out, _ = git(p, "worktree", "list", "--porcelain")
+        autres = [l[9:] for l in out.splitlines() if l.startswith("worktree ")
+                  and os.path.realpath(l[9:]) != os.path.realpath(p)]
+        if autres:
+            r2.append("dépôt principal de %d arbre(s) : %s" % (len(autres), ", ".join(tilde(x) for x in autres[:5])))
+    faits["V2"] = r2
+    # V3 · tout est poussé (après git fetch)
+    r3 = []
+    distants = git(p, "remote")[1].split()
+    if not distants:
+        r3.append("aucun distant")
+    else:
+        code, _, err = git(p, "fetch", "--all", "--prune", "--quiet", delai=120)
+        if code:
+            r3.append("git fetch a échoué (%s) : je ne peux pas confirmer que le distant a tout"
+                      % ((err.strip().splitlines() or ["?"])[-1][:120]))
+    code, out, _ = git(p, "status", "--porcelain=v1", "--untracked-files=normal", delai=120)
+    if code:
+        r3.append("git status n'a pas répondu")
+    else:
+        lignes = [l for l in out.splitlines() if l.strip()]
+        mod = [l[3:] for l in lignes if not l.startswith("??")]
+        nouv = [l[3:] for l in lignes if l.startswith("??")]
+        if mod:
+            r3.append("%d fichier(s) modifié(s) : %s" % (len(mod), ", ".join(mod[:5]) + (" et %d autres" % (len(mod) - 5) if len(mod) > 5 else "")))
+        if nouv:
+            r3.append("%d non suivi(s) : %s" % (len(nouv), ", ".join(nouv[:5]) + (" et %d autres" % (len(nouv) - 5) if len(nouv) > 5 else "")))
+    if distants:
+        portee = ["HEAD"] if arbre else ["HEAD", "--branches", "--tags"]
+        _, out, _ = git(p, "log", "--format=%h %s", *portee, "--not", "--remotes")
+        seuls = [l for l in out.splitlines() if l.strip()]
+        if seuls:
+            r3.append("%d commit(s) seulement sur eury, dont %s" % (len(seuls), seuls[0][:80]))
+    _, branche, _ = git(p, "symbolic-ref", "--short", "-q", "HEAD")
+    branche = branche.strip()
+    _, out, _ = git(p, "stash", "list", "--format=%gs %cs")
+    remises = [l for l in out.splitlines() if l.strip()]
+    siennes = [l for l in remises if branche and re.match(r"^(WIP on|On) %s:" % re.escape(branche), l)]
+    if arbre and siennes:
+        r3.append("%d remise(s) faite(s) sur sa branche %s" % (len(siennes), branche))
+    if not arbre and remises:
+        r3.append("%d remise(s) dans le dépôt" % len(remises))
+    faits["V3"] = r3
+    # V4 · c'est une copie : un autre dossier garde le dépôt, ou le distant a tout. Sans distant : jamais.
+    r4 = []
+    if not distants:
+        r4.append("ce dépôt n'a aucun distant : ce dossier est la seule copie")
+    elif r3:
+        moi = distant_lisible(url_de(p, "origin" if "origin" in distants else distants[0]))
+        autres = [d for d in depots if os.path.realpath(d) != os.path.realpath(p)
+                  and distant_lisible(url_de(d, "origin")) == moi]
+        if not autres:
+            r4.append("aucun autre dossier ne garde %s, et le distant n'a pas tout (V3)" % moi)
+    faits["V4"] = r4
+    # V5 · fichiers ignorés qui ne se refont pas
+    _, out, _ = git(p, "status", "--porcelain=v1", "--ignored", "--untracked-files=normal", delai=120)
+    ign = [l[3:] for l in out.splitlines() if l.startswith("!! ")]
+    hors = [x for x in ign if not (set(x.rstrip("/").split("/")) & IGNORES_PERMIS)]
+    faits["V5"] = ["fichiers ignorés : %s" % (", ".join(hors[:10]) + (" et %d autres" % (len(hors) - 10) if len(hors) > 10 else ""))] if hors else []
+    v["faits"] = faits
+    bloquants = ("V1", "V2") if action == "archiver" else ("V1", "V2", "V3", "V4", "V5")
+    v["bloquent"] = [k for k in bloquants if faits[k]]
+    return v
+
+
+def trouver_sous(p):
+    elague = []
+    for n in ELAGUES:
+        elague += ["-name", n, "-o"]
+    out = subprocess.run(["find", str(p), "-xdev", "-mindepth", "2", "(", *elague[:-1], ")", "-prune", "-o",
+                          "-name", ".git", "-print"], capture_output=True, text=True, timeout=120).stdout
+    return sorted(l[:-5] for l in out.splitlines() if l.endswith("/.git"))
+
+
+def texte_verification(code, v):
+    if not v["existe"]:
+        return "%s (%s) n'existe plus sur le disque." % (code, v["chemin"])
+    lignes = []
+    for k in ("V1", "V2", "V3", "V4", "V5"):
+        f = v["faits"][k]
+        lignes.append("%s %s%s" % (k, "ok" if not f else "ÉCHOUE", (" : " + " ; ".join(f)) if f else ""))
+    return "\n".join(lignes)
+
+
+def cmd_verifier(a):
+    reg = registre()
+    chemin = chemin_de(reg, a.code)
+    v = verifier(chemin, a.action)
+    if a.json:
+        print(json.dumps(v, ensure_ascii=False))
+    else:
+        print("%s %s (%s), mesuré le %s\n%s\n=> %s" % (a.code, chemin, a.action, v["le"], texte_verification(a.code, v),
+              "tout passe" if not v["bloquent"] else "refus par " + ", ".join(v["bloquent"])))
+    return 0 if not v["bloquent"] else 2
+
+
+# --- Les actes -----------------------------------------------------------------------------
+
+def a_la_poubelle(p):
+    """La poubelle du bureau (spécification freedesktop) : récupérable jusqu'à ce qu'on la vide."""
+    fichiers, infos = POUBELLE / "files", POUBELLE / "info"
+    fichiers.mkdir(parents=True, exist_ok=True, mode=0o700)
+    infos.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if os.stat(p).st_dev != os.stat(fichiers).st_dev:
+        raise Refus("la poubelle n'est pas sur le même disque : je ne copie pas, rien n'est fait")
+    nom, n = p.name, 1
+    while (fichiers / nom).exists() or (infos / (nom + ".trashinfo")).exists():
+        n += 1
+        nom = "%s.%d" % (p.name, n)
+    with open(infos / (nom + ".trashinfo"), "x", encoding="utf-8") as fh:
+        fh.write("[Trash Info]\nPath=%s\nDeletionDate=%s\n" % (urllib.parse.quote(str(p)),
+                                                              maintenant().strftime("%Y-%m-%dT%H:%M:%S")))
+    os.rename(p, fichiers / nom)
+    return tilde(fichiers / nom)
+
+
+def supprimer(p, arbre, force=False):
+    if arbre:
+        racine = git(p, "rev-parse", "--path-format=absolute", "--git-common-dir")[1].strip()
+        racine = racine[:-5] if racine.endswith("/.git") else racine
+        commande = ["git", "-C", racine, "worktree", "remove", *(["--force"] if force else []), str(p)]
+        q = subprocess.run(commande, capture_output=True, text=True, env=GIT_ENV, timeout=300)
+        if q.returncode:
+            raise Refus("git worktree remove a refusé : " + (q.stderr.strip() or q.stdout.strip())[:300])
+        subprocess.run(["git", "-C", racine, "worktree", "prune"], capture_output=True, env=GIT_ENV, timeout=60)
+        return "git -C %s worktree remove %s%s" % (tilde(racine), "--force " if force else "", tilde(p))
+    ou = a_la_poubelle(p)
+    return "mis à la poubelle : %s" % ou
+
+
+def archiver(p, code):
+    ARCHIVES.mkdir(parents=True, exist_ok=True, mode=0o700)
+    base = "%s-%s" % (maintenant().strftime("%y%m%d"), code)
+    zipf, n = ARCHIVES / (base + ".zip"), 1
+    while zipf.exists():
+        n += 1
+        zipf = ARCHIVES / ("%s-%d.zip" % (base, n))
+    q = subprocess.run(["zip", "-r", "-q", "-y", str(zipf), p.name], cwd=str(p.parent), capture_output=True,
+                       text=True, timeout=3600)
+    if q.returncode:
+        raise Refus("zip a échoué (code %d) : %s" % (q.returncode, (q.stderr.strip() or q.stdout.strip())[:300]))
+    t = subprocess.run(["zip", "-T", str(zipf)], capture_output=True, text=True, timeout=3600)
+    if t.returncode:
+        raise Refus("zip -T : l'archive %s ne se vérifie pas. Rien n'est supprimé." % tilde(zipf))
+    dans_zip = subprocess.run(["unzip", "-Z1", str(zipf)], capture_output=True, text=True, timeout=600).stdout.splitlines()
+    sur_disque = subprocess.run(["find", p.name], cwd=str(p.parent), capture_output=True, text=True,
+                                timeout=600).stdout.splitlines()
+    if len(dans_zip) != len(sur_disque):
+        raise Refus("l'archive %s a %d entrées, le dossier en a %d. Rien n'est supprimé."
+                    % (tilde(zipf), len(dans_zip), len(sur_disque)))
+    return zipf, len(dans_zip), zipf.stat().st_size
+
+
+def ecrire_note(code, texte):
+    """Le verdict sous la fiche : la note de la question du dossier. La page la montre sans republier."""
+    f = PLANS / (PLAN + ".json")
+    c = json.loads(f.read_text(encoding="utf-8"))
+    for q in c["questions"]:
+        if q["id"] == code:
+            q["note"] = texte
+            break
+    else:
+        raise Refus("La question %s n'est pas dans le plan %s." % (code, PLAN))
+    ecrire_json(f, c)
+    os.chmod(f, 0o600)
+
+
+def heure(t=None):
+    t = t or maintenant()
+    return "%d %s à %d h %02d" % (t.day, ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.",
+                                         "oct.", "nov.", "déc.")[t.month - 1], t.hour, t.minute)
+
+
+def refus_d_envoi(code, action, envoi):
+    """Supprimer et Archiver : l'envoi doit venir de Gérico, hors test, avec un PIN vérifié par le service,
+    et nommer ce code et cette action. Rend la raison d'un refus, ou None."""
+    p = subprocess.run([QR, "reponses", PLAN, "--json", "--id", envoi], capture_output=True, text=True, timeout=60)
+    lignes = [l for l in p.stdout.splitlines() if l.strip()]
+    if p.returncode or not lignes:
+        return "l'envoi %s est introuvable dans les réponses de la carte" % envoi
+    d = lire_demande(json.loads(lignes[0]))
+    if d["test"] or d["auteur"] != "gerico":
+        return "l'envoi %s est un envoi de test ou ne vient pas de Gérico" % envoi
+    if d["pin"] not in ("ok", "cree"):
+        return ("l'envoi %s n'a pas de PIN vérifié (carte d'avant le PIN). Ouvre la carte la plus récente et "
+                "renvoie avec ton PIN" % envoi)
+    if code not in d["codes"] or action not in d["actions"]:
+        return "l'envoi %s ne demande pas « %s » pour %s" % (envoi, action, code)
+    return None
+
+
+def cmd_agir(a):
+    if a.action not in ACTIONS:
+        raise Refus("Action inconnue : %s" % a.action)
+    if a.parole_terminal:
+        a.envoi = "terminal-" + maintenant().strftime("%Y%m%dT%H%M%S")
+    elif not a.envoi:
+        raise Refus("Donne --envoi (le numéro de l'envoi de la carte), ou --parole-terminal.")
+    with verrou():
+        reg = registre()
+        chemin = chemin_de(reg, a.code)
+        p = reel(chemin)
+        cartes = lire_json(ETAT / "cartes.json", [])
+        numero = cartes[-1]["numero"] if cartes else None
+        ligne = {"le": iso(), "code": a.code, "chemin": chemin, "action": a.action, "envoi": a.envoi,
+                 "session": FIL, "carte": numero}
+        if a.action in ("garder", "ne-plus-garder"):
+            garder = set(lire_json(ETAT / "garder.json", []))
+            (garder.add if a.action == "garder" else garder.discard)(a.code)
+            ecrire_json(ETAT / "garder.json", sorted(garder, key=lambda c: int(c[1:])))
+            ligne.update(resultat="fait", texte="gardé à ta demande le %s : la carte ne propose plus de le supprimer"
+                         % heure() if a.action == "garder" else "n'est plus gardé (%s)" % heure())
+            ajouter_jsonl(ETAT / "historique.jsonl", ligne)
+            ecrire_note(a.code, "%s · %s (envoi %s)" % (heure(), ligne["texte"], a.envoi))
+            print(ligne["texte"])
+            return 0
+        if a.action in ("supprimer", "archiver") and not a.parole_terminal:
+            raison = refus_d_envoi(a.code, a.action, a.envoi)
+            if raison:
+                texte = "Je n'ai pas %s %s (%s) : %s." % ("archivé" if a.action == "archiver" else "supprimé",
+                                                         a.code, chemin, raison)
+                ligne.update(resultat="refus", texte=texte)
+                ajouter_jsonl(ETAT / "historique.jsonl", ligne)
+                ecrire_note(a.code, "%s · %s (envoi %s)" % (heure(), texte, a.envoi))
+                print(texte)
+                return 2
+        if a.parole_terminal:
+            ligne["parole"] = "tapée par Gérico dans le terminal de la session"
+        verif_action = "archiver" if a.action == "archiver" else "supprimer"
+        v = verifier(chemin, verif_action)
+        ligne["verifications"] = v.get("faits")
+        if a.action == "pousser":
+            ligne.update(resultat="en attente", texte="Pousser d'abord n'est pas couvert par ton autorisation du 28 déc. "
+                         "(Supprimer, Archiver). Ce qui partirait : %s. Confirme dans le terminal de la session."
+                         % ("; ".join(v.get("faits", {}).get("V3") or ["rien, tout est déjà poussé"])))
+            ajouter_jsonl(ETAT / "historique.jsonl", ligne)
+            ecrire_note(a.code, "%s · %s (envoi %s)" % (heure(), ligne["texte"], a.envoi))
+            print(ligne["texte"])
+            return 3
+        if v["bloquent"]:
+            if not v["existe"]:
+                texte = "Je n'ai rien fait pour %s (%s) : il n'existe plus sur le disque." % (a.code, chemin)
+            else:
+                raisons = " ".join("Raison : %s, %s." % (k, " ; ".join(v["faits"][k])) for k in v["bloquent"])
+                suite = ("Ce que tu peux faire : Archiver puis supprimer, Pousser d'abord, Garder, ou écrire ta question."
+                         if set(v["bloquent"]) <= {"V3", "V4", "V5"} else
+                         "Ce que tu peux faire : écrire ta question sous la fiche. Ce dossier est protégé ou en usage.")
+                texte = "Je n'ai pas %s %s (%s). %s Mesuré le %s. %s" % (
+                    "archivé" if a.action == "archiver" else "supprimé", a.code, chemin, raisons, heure(), suite)
+            ligne.update(resultat="refus", texte=texte)
+            ajouter_jsonl(ETAT / "historique.jsonl", ligne)
+            ecrire_note(a.code, "%s (envoi %s)" % (texte, a.envoi))
+            print(texte)
+            return 2
+        try:
+            if a.action == "archiver":
+                zipf, entrees, taille = archiver(p, a.code)
+                ligne["archive"] = tilde(zipf)
+                fait = supprimer(p, v["arbre"], force=True)
+                texte = "Archivé puis supprimé le %s : %s (%d entrées, %.1f Mo, vérifiée par zip -T), puis %s." % (
+                    heure(), tilde(zipf), entrees, taille / 1e6, fait)
+            else:
+                fait = supprimer(p, v["arbre"])
+                texte = "Supprimé le %s après V1 à V5 : %s." % (heure(), fait)
+        except Refus as r:
+            texte = "Je n'ai pas %s %s (%s) : %s" % ("archivé" if a.action == "archiver" else "supprimé", a.code, chemin, r)
+            ligne.update(resultat="échec", texte=texte)
+            ajouter_jsonl(ETAT / "historique.jsonl", ligne)
+            ecrire_note(a.code, "%s (envoi %s)" % (texte, a.envoi))
+            print(texte)
+            return 1
+        if p.exists():
+            texte += " ATTENTION : le dossier est encore là."
+        ligne.update(resultat="fait" if not p.exists() else "échec", texte=texte, commande=fait)
+        ajouter_jsonl(ETAT / "historique.jsonl", ligne)
+        ecrire_note(a.code, "%s (envoi %s)" % (texte, a.envoi))
+    print(texte)
+    return 0 if not p.exists() else 1
+
+
+def cmd_noter(a):
+    with verrou():
+        ecrire_note(a.code, a.texte)
+    print("note écrite sous %s" % a.code)
+
+
+def cmd_historique(a):
+    for h in lire_jsonl(ETAT / "historique.jsonl"):
+        print("%s  %-5s %-10s %-10s %s" % (h.get("le", "")[:16], h.get("code"), h.get("action"), h.get("resultat"),
+                                         h.get("texte") or ""))
+
+
+def cmd_garde(a):
+    texte = sys.stdin.read() if a.fichier == "-" else Path(a.fichier).read_text(encoding="utf-8", errors="replace")
+    trouves = mots_interdits(texte)
+    print("propre" if not trouves else "mots interdits : %s" % trouves)
+    return 0 if not trouves else 2
+
+
+def main():
+    os.umask(0o077)
+    ap = argparse.ArgumentParser(prog="carte-depots", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    s = ap.add_subparsers(dest="commande", required=True, metavar="commande")
+    p = s.add_parser("amorcer", help="créer le registre des codes depuis la carte du 24 déc.")
+    p.add_argument("--ajout", dest="ajouts", action="append", help="un chemin à coder tout de suite (R176…)")
+    p.add_argument("--historique", action="append", help="une ligne JSON de l'historique de départ")
+    p = s.add_parser("scan", help="mesurer le disque")
+    p.add_argument("--complet", action="store_true", help="git fetch dans chaque dossier d'abord (réseau, lent)")
+    p = s.add_parser("publier", help="composer, relire et mettre en ligne la carte suivante")
+    p.add_argument("--complet", action="store_true")
+    p.add_argument("--scan", help="utiliser ce scan au lieu d'en faire un")
+    p.add_argument("--essai", action="store_true", help="fabriquer et relire sans mettre en ligne")
+    p.add_argument("--revoquer", action="store_true", help="couper les anciens liens (pour la carte n°1)")
+    p = s.add_parser("demandes", help="les envois de la carte à traiter")
+    p.add_argument("--toutes", action="store_true")
+    p = s.add_parser("attendre", help="attendre le prochain envoi non traité")
+    p.add_argument("--pas", type=float, default=10)
+    p.add_argument("--tests", action="store_true", help="les envois de test réveillent aussi")
+    p = s.add_parser("clore", help="marquer un envoi comme traité")
+    p.add_argument("envoi")
+    p.add_argument("--carte", type=int)
+    p = s.add_parser("verifier", help="V1 à V5 sur un dossier, maintenant")
+    p.add_argument("code")
+    p.add_argument("--action", choices=("supprimer", "archiver"), default="supprimer")
+    p.add_argument("--json", action="store_true")
+    p = s.add_parser("agir", help="re-vérifier puis agir")
+    p.add_argument("code")
+    p.add_argument("action")
+    p.add_argument("--envoi", help="le numéro de l'envoi de la carte (son PIN est contrôlé)")
+    p.add_argument("--parole-terminal", action="store_true",
+                   help="le mot vient de Gérico, tapé dans le terminal de la session (pas de la carte)")
+    p = s.add_parser("noter", help="écrire une note sous la fiche d'un dossier")
+    p.add_argument("code")
+    p.add_argument("texte")
+    s.add_parser("historique", help="les actes")
+    p = s.add_parser("garde", help="relire un fichier avec la garde des mots interdits")
+    p.add_argument("fichier")
+    a = ap.parse_args()
+    if getattr(a, "code", None) and not (CODE_RE.match(a.code) or a.code == "LOT"):
+        raise Refus("Code invalide : %s" % a.code)
+    return {"amorcer": cmd_amorcer, "scan": cmd_scan, "publier": cmd_publier, "demandes": cmd_demandes,
+            "attendre": cmd_attendre, "clore": cmd_clore, "verifier": cmd_verifier, "agir": cmd_agir,
+            "noter": cmd_noter, "historique": cmd_historique, "garde": cmd_garde}[a.commande](a) or 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Refus as r:
+        sys.exit(str(r))
+    except KeyboardInterrupt:
+        sys.exit(130)

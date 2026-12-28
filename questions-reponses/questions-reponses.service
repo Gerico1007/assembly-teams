@@ -8,6 +8,9 @@ Type=simple
 # Une copie installée par installer.sh, jamais le dossier de travail.
 ExecStart=%h/.local/lib/questions-reponses/questions-reponses service --port 8652
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Une réponse rouvre la session du fil quand tide l'a fermée (README, « Réveil par tide »).
+# QR_REVEIL=non pour couper.
+Environment=QR_REVEIL=tide
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
