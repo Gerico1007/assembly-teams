@@ -108,6 +108,16 @@ class Maison(unittest.TestCase):
     def plan(self):
         return json.loads((Path(self.env["QR_CONFIG"]) / "menage-carte.json").read_text())
 
+    def envoi(self, envoi, code, actions, pin="ok", auteur="gerico", test=False):
+        """Un envoi de la carte tel que le service le garde : le statut du PIN, jamais sa valeur."""
+        f = Path(self.env["QR_ETAT"]) / "menage-carte" / "reponses.jsonl"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with open(f, "a") as fh:
+            fh.write(json.dumps({"id": envoi, "plan": "menage-carte", "question": code, "texte": "ACTIONS " + actions,
+                                 "recu_a": "2026-12-28T03:00:00-05:00", "auteur": auteur, "auteur_nom": "Gérico",
+                                 "test": test, "pin": pin, "fil": "A4-menage-carte-261227"}) + "\n")
+        return envoi
+
     def code(self, chemin):
         return self.etat("registre.json")["chemins"]["~" + str(chemin)[len(str(self.h)):]]
 
@@ -142,7 +152,7 @@ class Maison(unittest.TestCase):
         self.outil("publier", "--revoquer")
         code = self.code(self.arbre)
         self.assertIn("tout passe", self.outil("verifier", code))
-        sortie = self.outil("agir", code, "supprimer", "--envoi", "R003-essai")
+        sortie = self.outil("agir", code, "supprimer", "--envoi", self.envoi("R003-essai", code, "supprimer"))
         self.assertIn("worktree remove", sortie)
         self.assertFalse(self.arbre.exists())
         self.assertIn("12-essai", sh("git", "branch", cwd=self.principal, env=self.env))   # la branche reste
@@ -163,11 +173,11 @@ class Maison(unittest.TestCase):
         v = json.loads(self.outil("verifier", code, "--json", code=2))
         self.assertEqual(v["bloquent"], ["V3", "V5"])                   # V4 passe : le dépôt principal garde tout
         self.assertIn(".env", v["faits"]["V5"][0])
-        sortie = self.outil("agir", code, "supprimer", "--envoi", "e1", code=2)
+        sortie = self.outil("agir", code, "supprimer", "--envoi", self.envoi("e1", code, "supprimer"), code=2)
         self.assertIn("Je n'ai pas supprimé", sortie)
         self.assertIn("Raison : V3", sortie)
         self.assertTrue(self.copie.exists())
-        sortie = self.outil("agir", code, "archiver", "--envoi", "e2")
+        sortie = self.outil("agir", code, "archiver", "--envoi", self.envoi("e2", code, "archiver"))
         self.assertIn("Archivé puis supprimé", sortie)
         self.assertFalse(self.copie.exists())
         zips = list((self.h / "salix/archives").glob("*-%s.zip" % code))
@@ -187,7 +197,8 @@ class Maison(unittest.TestCase):
         self.assertIn("aucun distant", v["faits"]["V4"][0])
         v = json.loads(self.outil("verifier", self.code(self.brief), "--json", code=2))
         self.assertIn("V1", v["bloquent"])
-        sortie = self.outil("agir", self.code(self.brief), "archiver", "--envoi", "e3", code=2)
+        sortie = self.outil("agir", self.code(self.brief), "archiver", "--envoi",
+                            self.envoi("e3", self.code(self.brief), "archiver"), code=2)
         self.assertIn("Raison : V1", sortie)
         self.assertTrue(self.brief.exists())
 
@@ -199,7 +210,7 @@ class Maison(unittest.TestCase):
         code = self.code(self.arbre)
         v = json.loads(self.outil("verifier", code, "--json", "--action", "archiver", code=2))
         self.assertEqual(v["bloquent"], ["V2"])
-        self.outil("agir", code, "archiver", "--envoi", "e4", code=2)
+        self.outil("agir", code, "archiver", "--envoi", self.envoi("e4", code, "archiver"), code=2)
         self.assertTrue(self.arbre.exists())
         self.assertFalse((self.h / "salix/archives").exists() and any((self.h / "salix/archives").iterdir()))
 
@@ -216,6 +227,33 @@ class Maison(unittest.TestCase):
         sortie = self.outil("agir", self.code(self.copie), "pousser", "--envoi", "e7", code=3)
         self.assertIn("Confirme dans le terminal", sortie)
         self.assertTrue(self.copie.exists())
+
+    def test_pas_de_suppression_sans_pin_verifie(self):
+        self.amorcer()
+        self.outil("publier", "--revoquer")
+        self.assertIn("motif", self.plan()["pin"])
+        code = self.code(self.arbre)
+        for envoi, pin, auteur, test, actions, raison in (
+                ("s1", None, "gerico", False, "supprimer", "pas de PIN vérifié"),
+                ("s2", "ok", "test", True, "supprimer", "envoi de test"),
+                ("s3", "ok", "gerico", False, "garder", "ne demande pas"),
+                ("absent", None, None, None, None, "introuvable")):
+            if actions:
+                self.envoi(envoi, code, actions, pin=pin, auteur=auteur, test=test)
+            sortie = self.outil("agir", code, "supprimer", "--envoi", envoi, code=2)
+            self.assertIn(raison, sortie)
+            self.assertTrue(self.arbre.exists())
+        self.assertIn("Supprimé", self.outil("agir", code, "supprimer", "--envoi", self.envoi("s4", code, "supprimer", pin="cree")))
+        self.assertFalse(self.arbre.exists())
+
+    def test_parole_tapee_dans_le_terminal(self):
+        self.amorcer()
+        self.outil("publier", "--revoquer")
+        code = self.code(self.arbre)
+        self.assertIn("Supprimé", self.outil("agir", code, "supprimer", "--parole-terminal"))
+        h = [json.loads(l) for l in (Path(self.env["CD_ETAT"]) / "historique.jsonl").read_text().splitlines()][-1]
+        self.assertTrue(h["envoi"].startswith("terminal-"))
+        self.assertIn("terminal", h["parole"])
 
     def test_garde_des_mots_interdits(self):
         self.amorcer()

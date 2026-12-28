@@ -11,6 +11,7 @@ donne la réponse à lire (voir « Réveil par tide » plus bas et le README).
 import argparse
 import base64
 import fcntl
+import hashlib
 import hmac
 import json
 import os
@@ -47,6 +48,8 @@ CORPS_MAX = 40000
 TESTEUR = {"id": "test", "nom": "Test"}
 GABARITS = {"questions": "page.html", "carte": "carte.html"}    # la page : une liste de questions, ou une carte
 CARTE_MAX = 3_000_000                                             # octets, données d'une carte
+PIN_RE = re.compile(r"^[0-9]{4,12}$")
+PIN_ECHECS_MAX = 5                                                # essais faux par heure, puis plus rien ne passe
 
 
 class Refus(Exception):
@@ -131,6 +134,11 @@ def erreurs_de(c):
         e.append("« gabarit » : %s" % " ou ".join(GABARITS))
     if c.get("gabarit") == "carte":
         e.extend(erreurs_carte(c.get("carte"), w.get("origine")))
+    if "pin" in c:
+        try:
+            re.compile(c["pin"]["motif"])
+        except (TypeError, KeyError, re.error):
+            e.append("« pin » : un objet avec « motif », l'expression des réponses qui demandent le PIN")
     return e
 
 
@@ -228,7 +236,8 @@ def plan_public(c):
             "formulaire": q.get("formulaire", True), "fil": fil_de(c, q),
             "notify": notify_de(c, q),
         } for q in c["questions"]],
-    } | ({"gabarit": "carte", "carte": {"derniere": c["carte"].get("derniere")}} if c.get("gabarit") == "carte" else {})
+    } | ({"gabarit": "carte", "carte": {"derniere": c["carte"].get("derniere")}} if c.get("gabarit") == "carte" else {}) \
+      | ({"pin": {"cree": (ETAT / c["plan"] / "pin.json").exists()}} if "pin" in c else {})
 
 
 # --- Réponses gardées sur le disque --------------------------------------------------------
@@ -283,6 +292,38 @@ def cle_valide(plan, cle):
     return ok
 
 
+# --- PIN ----------------------------------------------------------------------------------
+# Un plan avec « pin » demande un PIN pour les réponses dont le texte suit « pin.motif » (sur la carte :
+# Supprimer, Archiver puis supprimer). Le PIN voyage à part du texte, n'est écrit nulle part : seule une
+# empreinte scrypt salée est gardée (pin.json). Le premier PIN reçu le crée.
+
+def empreinte_pin(pin, sel):
+    return hashlib.scrypt(pin.encode(), salt=sel, n=2 ** 14, r=8, p=1, dklen=32).hex()
+
+
+def controler_pin(c, dossier, pin, maintenant):
+    """Rend « ok » ou « cree », ou refuse. À appeler sous le verrou du plan."""
+    echecs = [e for e in lire_jsonl(dossier / "pin-echecs.jsonl")
+              if datetime.fromisoformat(e["le"]) > maintenant - timedelta(hours=1)]
+    if len(echecs) >= PIN_ECHECS_MAX:
+        raise Refus(429, "Trop de PIN faux dans la dernière heure. Rien n'est parti. Réessaie plus tard.")
+    if not isinstance(pin, str) or not PIN_RE.match(pin):
+        raise Refus(400, "Une suppression demande ton PIN (4 à 12 chiffres). Rien n'est parti.")
+    fichier = dossier / "pin.json"
+    try:
+        garde = json.loads(fichier.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        sel = secrets.token_bytes(16)
+        ecrire_tout(fichier, json.dumps({"algo": "scrypt n=16384 r=8 p=1", "sel": sel.hex(),
+                                         "empreinte": empreinte_pin(pin, sel),
+                                         "cree_le": maintenant.isoformat(timespec="seconds")}) + "\n")
+        return "cree"
+    if hmac.compare_digest(empreinte_pin(pin, bytes.fromhex(garde["sel"])), garde["empreinte"]):
+        return "ok"
+    ajouter_jsonl(dossier / "pin-echecs.jsonl", {"le": maintenant.isoformat(timespec="seconds")})
+    raise Refus(403, "PIN faux. Rien n'est parti.")
+
+
 def recevoir(c, corps):
     """Vérifie et garde une réponse. Rend (réponse, nouvelle)."""
     if not isinstance(corps, dict):
@@ -314,6 +355,9 @@ def recevoir(c, corps):
         recentes = sum(1 for r in deja if datetime.fromisoformat(r["recu_a"]) > seuil)
         if recentes >= c["webhook"].get("limite_par_heure", 30):
             raise Refus(429, "Trop de réponses dans la dernière heure. Réessaie plus tard.")
+        statut_pin = None
+        if "pin" in c and not test and re.search(c["pin"]["motif"], texte):
+            statut_pin = controler_pin(c, dossier, corps.get("pin"), maintenant)
         r = {
             "id": "%s-%s-%s" % (q["id"], maintenant.strftime("%Y%m%dT%H%M%S"), secrets.token_hex(3)),
             "plan": c["plan"],
@@ -329,13 +373,14 @@ def recevoir(c, corps):
             "notify": notify_de(c, q),
             "test": test,
             "envoi": envoi,
+            "pin": statut_pin,
         }
         ajouter_jsonl(dossier / "reponses.jsonl", r)
     return r, True
 
 
 def reponse_publique(r):
-    return {k: r[k] for k in ("id", "question", "auteur", "auteur_nom", "texte", "recu_a", "fil", "test")}
+    return {k: r.get(k) for k in ("id", "question", "auteur", "auteur_nom", "texte", "recu_a", "fil", "test", "pin")}
 
 
 # --- Courriel ------------------------------------------------------------------------------
@@ -812,6 +857,22 @@ def cmd_reveiller(a):
     return 0 if note.get("tache") or note.get("etat") == "running" else 1
 
 
+def cmd_pin(a):
+    with verrou(a.plan) as dossier:
+        f = dossier / "pin.json"
+        if a.effacer:
+            if f.exists():
+                f.unlink()
+                ajouter_jsonl(dossier / "pin-journal.jsonl", {"le": datetime.now().astimezone().isoformat(timespec="seconds"),
+                                                              "acte": "effacé"})
+                print("PIN effacé : le prochain PIN reçu sur la page le crée.")
+            else:
+                print("Pas de PIN pour ce plan.")
+            return 0
+        print("PIN créé le %s" % json.loads(f.read_text())["cree_le"] if f.exists() else "Pas de PIN pour ce plan.")
+    return 0
+
+
 def cmd_lien(a):
     actives = [p["url"] for p in publications_de(a.plan) if p["active"]]
     if not actives:
@@ -846,6 +907,8 @@ def main():
     p.add_argument("--tests", action="store_true", help="toutes les réponses de test")
     p = commande("reveiller", "rouvrir la session du fil d'une réponse et la lui faire lire (tide)")
     p.add_argument("--id", required=True, help="la réponse")
+    p = commande("pin", "dire si le PIN du plan existe, ou l'effacer (jamais sa valeur)")
+    p.add_argument("--effacer", action="store_true", help="le prochain PIN reçu le recrée")
     p = s.add_parser("service", help="lancer le webhook (c'est systemd qui le fait)")
     p.add_argument("--port", type=int, default=int(os.environ.get("QR_PORT") or 8652))
     a = ap.parse_args()
@@ -864,7 +927,7 @@ def main():
     if a.commande == "publier":
         return publier(c, a.essai, a.revoquer)
     return {"nouveau": cmd_nouveau, "lien": cmd_lien, "reponses": cmd_reponses, "effacer": cmd_effacer,
-            "reveiller": cmd_reveiller}[a.commande](a)
+            "reveiller": cmd_reveiller, "pin": cmd_pin}[a.commande](a)
 
 
 if __name__ == "__main__":

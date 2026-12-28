@@ -12,6 +12,11 @@ Le disque au moment de l'acte décide, jamais la carte. Une case Supprimer ou Ar
 cochée par Gérico est son mot pour ce dossier (autorisation tapée dans la session le 28 déc. 2026), et
 l'acte n'a lieu qu'après V1 à V5. Une seule vérification qui échoue suffit pour refuser.
 
+Le PIN (mot de Gérico du 28 déc. à 1 h 54) : Supprimer et Archiver puis supprimer demandent son PIN sur la
+carte, créé à la première suppression. Le service le vérifie à la réception et ne garde qu'une empreinte.
+`agir` refuse un envoi sans PIN vérifié, un envoi de test, ou un envoi qui ne nomme pas ce code et cette
+action. Un mot tapé par Gérico dans le terminal de la session passe par `agir … --parole-terminal`.
+
 | V | question | bloque |
 |---|---|---|
 | V1 | zone protégée (`/srv/miadi`, la production et le MUX, les installations, `~/.agents`, `~/.dryad`, la maison), lien symbolique, ou d'autres dossiers git dedans | tout |
@@ -33,7 +38,7 @@ carte-depots scan [--complet]        # mesurer (sans réseau ; --complet fait gi
 carte-depots publier                 # scan neuf, carte n°N, plan menage-carte, garde, mise en ligne
 carte-depots demandes                # les envois de la carte pas encore traités
 carte-depots verifier R013           # V1 à V5 maintenant (--action archiver, --json)
-carte-depots agir R013 supprimer --envoi <numéro>
+carte-depots agir R013 supprimer --envoi <numéro>     # ou --parole-terminal
 carte-depots noter R013 "texte"      # répondre à une question sous la fiche
 carte-depots clore <numéro> --carte N
 carte-depots attendre                # bloque jusqu'au prochain envoi : réveille la session

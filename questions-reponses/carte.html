@@ -48,6 +48,8 @@ dt { color: var(--mut); } dd { margin: 0; overflow-wrap: anywhere; }
 .cases label { display: block; margin: 7px 0; } .cases input { transform: scale(1.3); margin-right: 9px; }
 .cases label.off { color: var(--mut); }
 textarea { width: 100%; min-height: 70px; background: #0b1015; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; font-size: 15px; }
+.pin label { display: block; margin: 8px 0 4px; font-weight: 600; }
+.pin input { width: 11em; background: #0b1015; color: var(--fg); border: 1px solid var(--or); border-radius: 8px; padding: 9px 10px; font: inherit; font-size: 18px; letter-spacing: .2em; }
 textarea:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
 .accuse { border-left: 4px solid var(--vert); background: #183326; padding: 8px 12px; border-radius: 8px; margin: 8px 0; font-size: 15px; }
 .erreur { border-left: 4px solid var(--rouge); background: #3a1d22; padding: 8px 12px; border-radius: 8px; margin: 8px 0; font-size: 15px; }
@@ -288,35 +290,71 @@ footer p { margin: 0 0 .3rem; overflow-wrap: anywhere; }
     }
     const lab = el('label', 'mut', 'Ta question (facultatif)'); lab.htmlFor = 'question';
     const zone = el('textarea'); zone.id = 'question'; zone.maxLength = 2000; zone.placeholder = 'c’est quoi ça ?';
+    // Le PIN : demandé pour Supprimer et Archiver puis supprimer. Il part à côté du texte, jamais dedans,
+    // et n'est gardé nulle part dans le navigateur : les champs se vident après chaque envoi.
+    const champPin = (id) => {
+      const i = el('input'); i.id = id; i.type = 'password'; i.inputMode = 'numeric'; i.maxLength = 12;
+      i.setAttribute('autocomplete', 'off'); i.setAttribute('pattern', '[0-9]*'); return i;
+    };
+    const pin1 = champPin('pin1'), pin2 = champPin('pin2');
+    const blocPin = el('div', 'pin'); blocPin.hidden = true;
+    const pinCree = () => !!(plan.pin && plan.pin.cree);
+    const besoinPin = () => !ESSAI && !!plan.pin &&
+      [...cases.querySelectorAll('input:checked')].some((i) => i.value === 'supprimer' || i.value === 'archiver');
+    function majPin() {
+      blocPin.hidden = !besoinPin();
+      const l1 = el('label', '', pinCree() ? 'Ton PIN' : 'Crée ton PIN (4 à 12 chiffres). Il sera demandé à chaque suppression.');
+      l1.htmlFor = 'pin1';
+      const enfants = [l1, pin1];
+      if (!pinCree()) { const l2 = el('label', '', 'Retape-le'); l2.htmlFor = 'pin2'; enfants.push(l2, pin2); }
+      blocPin.replaceChildren(...enfants);
+    }
+    const viderPin = () => { pin1.value = ''; pin2.value = ''; };
     const qui = el('p', 'mut', `Envoyé comme ${moi().nom}.`);
     const bouton = el('button', 'btn plein', 'Envoyer');
     const retour = el('div'); retour.setAttribute('role', 'status');
-    f.append(cases, lab, zone, qui, bouton, retour);
+    f.append(cases, blocPin, lab, zone, qui, bouton, retour);
     let envoi = '';
     zone.addEventListener('input', () => { envoi = ''; });
-    cases.addEventListener('change', () => { envoi = ''; });
+    cases.addEventListener('change', () => { envoi = ''; majPin(); });
     bouton.addEventListener('click', async () => {
       const actions = [...cases.querySelectorAll('input:checked')].map((i) => i.value);
       const question = zone.value.trim();
       if (!actions.length && !question) { retour.replaceChildren(el('p', 'erreur', 'Coche une action ou écris une question.')); return; }
+      let pin = '';
+      if (besoinPin()) {
+        pin = pin1.value;
+        if (!/^[0-9]{4,12}$/.test(pin)) { retour.replaceChildren(el('p', 'erreur', 'Ton PIN : 4 à 12 chiffres.')); pin1.focus(); return; }
+        if (!pinCree() && pin2.value !== pin) {
+          viderPin(); retour.replaceChildren(el('p', 'erreur', 'Les deux PIN ne sont pas pareils. Recommence.')); pin1.focus(); return;
+        }
+      }
       const texte = [codes.length > 1 ? `CODES ${codes.join(' ')}` : '', actions.length ? `ACTIONS ${actions.join(', ')}` : '',
         question ? `QUESTION ${question.replace(/\s*\|\s*/g, ' / ')}` : ''].filter(Boolean).join(' | ');
       envoi = envoi || Array.from(crypto.getRandomValues(new Uint8Array(12)), (o) => o.toString(16).padStart(2, '0')).join('');
       bouton.disabled = true;
       retour.replaceChildren(el('p', 'mut', 'Envoi en cours…'));
       try {
-        const r = await demander('POST', { question: codes.length > 1 ? 'LOT' : codes[0], auteur: moi().id, texte, envoi, test: ESSAI });
+        const corps = { question: codes.length > 1 ? 'LOT' : codes[0], auteur: moi().id, texte, envoi, test: ESSAI };
+        if (pin) corps.pin = pin;
+        viderPin();
+        const r = await demander('POST', corps);
         reponses.push(r.reponse);
         envoi = ''; zone.value = '';
         cases.querySelectorAll('input:checked').forEach((i) => { i.checked = false; });
+        if (r.reponse.pin === 'cree') plan.pin = { cree: true };
+        majPin();
         const ok = el('div', 'accuse');
         ok.append(el('b', '', `Reçu à ${quand(r.reponse.recu_a)}`), el('br'), `n° ${r.reponse.id}`, el('br'),
           ESSAI ? 'Envoi de test : aucun acte ne suit.' :
             'La session de ménage vérifie le disque (V1 à V5), puis répond sous la fiche et par courriel, avec le lien de la nouvelle carte.');
+        if (r.reponse.pin === 'cree') ok.append(el('br'), 'Ton PIN est créé. Il sera demandé à chaque suppression.');
+        else if (r.reponse.pin === 'ok') ok.append(el('br'), 'PIN vérifié.');
         retour.replaceChildren(ok);
         dessiner();
         if (choisi) fiche(par[choisi]);
       } catch (erreur) {
+        viderPin();
         retour.replaceChildren(el('p', 'erreur', erreur.message));
       }
       bouton.disabled = false;

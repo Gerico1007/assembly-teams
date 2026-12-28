@@ -46,6 +46,9 @@ PLAN = os.environ.get("CD_PLAN") or "menage-carte"
 FIL = os.environ.get("CD_FIL") or "A4-menage-carte-261227"
 
 CODE_RE = re.compile(r"^R\d{3,}$")
+# Le PIN de Gérico (son mot du 28 déc. à 1 h 54, relayé par Sugi) : demandé par la page et vérifié par le
+# service pour ces actions. La session n'en voit jamais la valeur, seulement le statut de l'envoi.
+MOTIF_PIN = r"(?:^| \| )ACTIONS [^|]*\b(?:supprimer|archiver)\b"
 ACTIONS = ("supprimer", "archiver", "pousser", "garder", "ne-plus-garder")
 IGNORES_PERMIS = {"node_modules", ".venv", "venv", "dist", "build", "__pycache__"}
 ELAGUES = ("node_modules", ".cache", ".venv", "venv", "__pycache__", ".npm", ".cargo", ".rustup", "site-packages")
@@ -538,13 +541,15 @@ def plan_de(carte, ancien):
             "« Choisir plusieurs points » fait un seul envoi pour une sélection.",
             "Une case Supprimer ou Archiver puis supprimer que tu coches est ton mot pour ce dossier (ton autorisation "
             "du 28 décembre 2026). La session de ménage mesure d'abord le disque (V1 à V5) et refuse si une vérification "
-            "échoue, avec la raison. Pousser d'abord : la session prépare et te demande de confirmer dans son terminal.",
+            "échoue, avec la raison. Supprimer et Archiver demandent ton PIN : tu le crées à la première suppression. "
+            "Pousser d'abord : la session prépare et te demande de confirmer dans son terminal.",
         ],
         "fil": FIL,
         "collaborateurs": [{"id": "gerico", "nom": "Gérico"}],
         "notify": {"destinataire": "sugi", "agent": "nyro",
                    "destinataires": {"sugi": {"config": "~/.config/assembly/config"}}},
         "page": {"dossier": "questions", "nom": PLAN},
+        "pin": {"motif": MOTIF_PIN},
         "webhook": dict((ancien or {}).get("webhook") or {},
                         adresse=os.environ.get("QR_WEBHOOK_ADRESSE") or "https://gmusicassembly.com",
                         origine=os.environ.get("QR_WEBHOOK_ORIGINE") or "https://media.gmusicassembly.com",
@@ -648,7 +653,7 @@ def lire_demande(r):
     if r["question"] != "LOT":
         codes = [r["question"]]
     return {"envoi": r["id"], "le": r["recu_a"], "auteur": r["auteur"], "test": r.get("test", False),
-            "codes": codes, "actions": actions, "question": question}
+            "codes": codes, "actions": actions, "question": question, "pin": r.get("pin")}
 
 
 def demandes():
@@ -668,9 +673,9 @@ def demandes():
 
 
 def montrer_demande(d):
-    print("%s%s  %s  par %s\n  codes    %s\n  actions  %s\n  question %s" % (
+    print("%s%s  %s  par %s\n  codes    %s\n  actions  %s\n  PIN      %s\n  question %s" % (
         d["envoi"], "  [TEST]" if d["test"] else "", d["le"], d["auteur"], " ".join(d["codes"]) or "-",
-        ", ".join(d["actions"]) or "-", re.sub(r"[\x00-\x1f\x7f]", " ", d["question"]) or "-"))
+        ", ".join(d["actions"]) or "-", d.get("pin") or "-", re.sub(r"[\x00-\x1f\x7f]", " ", d["question"]) or "-"))
 
 
 def cmd_demandes(a):
@@ -911,9 +916,31 @@ def heure(t=None):
                                          "oct.", "nov.", "déc.")[t.month - 1], t.hour, t.minute)
 
 
+def refus_d_envoi(code, action, envoi):
+    """Supprimer et Archiver : l'envoi doit venir de Gérico, hors test, avec un PIN vérifié par le service,
+    et nommer ce code et cette action. Rend la raison d'un refus, ou None."""
+    p = subprocess.run([QR, "reponses", PLAN, "--json", "--id", envoi], capture_output=True, text=True, timeout=60)
+    lignes = [l for l in p.stdout.splitlines() if l.strip()]
+    if p.returncode or not lignes:
+        return "l'envoi %s est introuvable dans les réponses de la carte" % envoi
+    d = lire_demande(json.loads(lignes[0]))
+    if d["test"] or d["auteur"] != "gerico":
+        return "l'envoi %s est un envoi de test ou ne vient pas de Gérico" % envoi
+    if d["pin"] not in ("ok", "cree"):
+        return ("l'envoi %s n'a pas de PIN vérifié (carte d'avant le PIN). Ouvre la carte la plus récente et "
+                "renvoie avec ton PIN" % envoi)
+    if code not in d["codes"] or action not in d["actions"]:
+        return "l'envoi %s ne demande pas « %s » pour %s" % (envoi, action, code)
+    return None
+
+
 def cmd_agir(a):
     if a.action not in ACTIONS:
         raise Refus("Action inconnue : %s" % a.action)
+    if a.parole_terminal:
+        a.envoi = "terminal-" + maintenant().strftime("%Y%m%dT%H%M%S")
+    elif not a.envoi:
+        raise Refus("Donne --envoi (le numéro de l'envoi de la carte), ou --parole-terminal.")
     with verrou():
         reg = registre()
         chemin = chemin_de(reg, a.code)
@@ -932,6 +959,18 @@ def cmd_agir(a):
             ecrire_note(a.code, "%s · %s (envoi %s)" % (heure(), ligne["texte"], a.envoi))
             print(ligne["texte"])
             return 0
+        if a.action in ("supprimer", "archiver") and not a.parole_terminal:
+            raison = refus_d_envoi(a.code, a.action, a.envoi)
+            if raison:
+                texte = "Je n'ai pas %s %s (%s) : %s." % ("archivé" if a.action == "archiver" else "supprimé",
+                                                         a.code, chemin, raison)
+                ligne.update(resultat="refus", texte=texte)
+                ajouter_jsonl(ETAT / "historique.jsonl", ligne)
+                ecrire_note(a.code, "%s · %s (envoi %s)" % (heure(), texte, a.envoi))
+                print(texte)
+                return 2
+        if a.parole_terminal:
+            ligne["parole"] = "tapée par Gérico dans le terminal de la session"
         verif_action = "archiver" if a.action == "archiver" else "supprimer"
         v = verifier(chemin, verif_action)
         ligne["verifications"] = v.get("faits")
@@ -1033,7 +1072,9 @@ def main():
     p = s.add_parser("agir", help="re-vérifier puis agir")
     p.add_argument("code")
     p.add_argument("action")
-    p.add_argument("--envoi", required=True, help="le numéro de l'envoi de la carte")
+    p.add_argument("--envoi", help="le numéro de l'envoi de la carte (son PIN est contrôlé)")
+    p.add_argument("--parole-terminal", action="store_true",
+                   help="le mot vient de Gérico, tapé dans le terminal de la session (pas de la carte)")
     p = s.add_parser("noter", help="écrire une note sous la fiche d'un dossier")
     p.add_argument("code")
     p.add_argument("texte")

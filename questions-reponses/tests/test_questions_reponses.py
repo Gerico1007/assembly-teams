@@ -299,6 +299,39 @@ class Circuit(unittest.TestCase):
         self.changer(lambda c: c["carte"].update(derniere={"numero": 2, "lien": lien}))
         self.assertEqual(self.demander(cle)[1]["plan"]["carte"]["derniere"], {"numero": 2, "lien": lien})
 
+    def test_pin_pour_les_suppressions(self):
+        self.carte()
+        self.changer(lambda c: c.update(pin={"motif": r"(?:^| \| )ACTIONS [^|]*\b(?:supprimer|archiver)\b"}))
+        _, cle = self.publier()
+        self.demarrer()
+        self.assertEqual(self.demander(cle)[1]["plan"]["pin"], {"cree": False})
+        sup = dict(question="R001", texte="ACTIONS supprimer")
+        code, lu, _ = self.envoyer(cle, 1, **sup)
+        self.assertEqual(code, 400)
+        self.assertIn("PIN", lu["erreur"])
+        self.assertEqual(self.envoyer(cle, 2, pin="12a4", **sup)[0], 400)
+        code, recu, _ = self.envoyer(cle, 3, pin="482913", **sup)       # le premier PIN le crée
+        self.assertEqual((code, recu["reponse"]["pin"]), (201, "cree"))
+        self.assertEqual(self.demander(cle)[1]["plan"]["pin"], {"cree": True})
+        self.assertEqual(self.envoyer(cle, 4, pin="000000", **sup)[0], 403)
+        code, recu, _ = self.envoyer(cle, 5, pin="482913", question="LOT", texte="CODES R001 | ACTIONS archiver")
+        self.assertEqual((code, recu["reponse"]["pin"]), (201, "ok"))
+        code, recu, _ = self.envoyer(cle, 6, question="R001", texte="ACTIONS garder | QUESTION et ça ?")
+        self.assertEqual((code, recu["reponse"]["pin"]), (201, None))  # pas une suppression : pas de PIN
+        self.assertEqual(self.envoyer(cle, 7, auteur="test", test=True, **sup)[0], 201)
+        for n in range(8, 12):
+            self.assertEqual(self.envoyer(cle, n, pin="111111", **sup)[0], 403)
+        self.assertEqual(self.envoyer(cle, 12, pin="482913", **sup)[0], 429)   # 5 faux dans l'heure
+        self.attendre_courriels(4)
+        # La valeur n'est écrite nulle part : ni réponses, ni courriels, ni fichiers d'état, ni page.
+        tout = "".join(p.read_text(errors="replace") for p in Path(self.tmp.name).rglob("*") if p.is_file())
+        self.assertNotIn("482913", tout)
+        self.assertNotIn("111111", tout)
+        self.assertIn("scrypt", (self.etat / "pin.json").read_text())
+        self.assertIn("PIN créé le", self.outil("pin", "essai"))
+        self.outil("pin", "essai", "--effacer")
+        self.assertIn("Pas de PIN", self.outil("pin", "essai"))
+
     def test_gabarit_questions_inchange(self):
         _, cle = self.publier()
         self.demarrer()
