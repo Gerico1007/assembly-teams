@@ -39,6 +39,13 @@ stays in French; only a usage line follows the name that was typed.
   asgo-studio send <session> <role>          pass a request (stdin) to a studio session
               envoyer <session> <rôle>       with `tide message`, and write it in the
                                              studio's journal
+  asgo-studio register <session> [file …] [--lang en] [--dry-run]
+              inscrire <session> [fichier …] [--langue en] [--dry-run]
+                                             write what the studio made in the song's
+                                             composition.json, so that it shows when the
+                                             song is opened in the JamAI portal: every
+                                             file of the shelf, or only the files named.
+                                             song, open and send do it too
   asgo-studio tilia <session> [<role>=<Muse thread id> …] [--dry-run]
                                              put the studio's side threads in the Fil
                                              app on Tilia (~/tilia/fils.json, through
@@ -55,6 +62,7 @@ stays in French; only a usage line follows the name that was typed.
               --key      --tonalite    its key (Dm, F#), as jamai-composition's --key
               --tempo    --tempo       its tempo in bpm
               --sources  --sources     the folder its files come from
+              --lang     --langue      the language of the texts named (fr, en)
               --dry-run  --dry-run     say what would be done, do nothing
 
 Where things are:
@@ -63,6 +71,11 @@ Where things are:
   the studio's folder    <team folder>/<session in lower case>/, with etagere/
                          (the shared shelf, MANIFESTE.md), one folder per
                          responsibility, studio.json (the grappe) and journal.jsonl
+  the song's card        <song folder>/composition.json, the one file the portal
+                         reads (jamai-composition says how). A line of MANIFESTE.md
+                         puts its file there: audio, video and MIDI in clips,
+                         pictures in images, ABC and words in texts, and the chords
+                         and P: parts of the newest ABC when the card has none
   the bell               each studio session rings its own launch bell (the
                          [asgo] mail, asgo-notify) before its tmux session exists,
                          so Sugi opens one side thread per seat, named by "fil"
@@ -83,14 +96,18 @@ table names an iPad, it adds the iPad rule: the iPad keeps a public page open,
 Communication puts a printable page or a TV page on it with jamai-show, proved by
 the version jamai-show reads back on the public link (A2, 2026-12-26).
 """
+import contextlib
+import fcntl
+import fnmatch
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 HOME_REPO = os.environ.get("ASSEMBLY_TEAMS_HOME") or os.path.dirname(
     os.path.dirname(os.path.realpath(__file__)))
@@ -334,7 +351,10 @@ def primer(team, session, role, folder, shelf, chanson=None):
         "ouverte par le plugin studio. Ta responsabilité : %(role)s "
         "Ton dossier : %(folder)s. L'étagère commune : %(shelf)s (seulement des fichiers "
         "vérifiés, une ligne chacun dans %(shelf)s/MANIFESTE.md, qui dit qui l'a fait, "
-        "d'où il part et ce qu'on peut en faire). Le 🔀 relayeur est la "
+        "d'où il part et ce qu'on peut en faire). Juste après la ligne, lance "
+        "asgo-studio inscrire %(parent)s : le fichier entre dans le composition.json de la "
+        "chanson, et Gérico le voit et l'entend en l'ouvrant dans le portail JamAI. Tu "
+        "n'écris jamais ce composition.json à la main. Le 🔀 relayeur est la "
         "session %(parent)s : %(relais)s "
         "Chez Sugi, tu as ton propre fil, « %(fil)s » : quand un travail est fini et "
         "vérifié, envoie aussi email-notify --type done --agent %(agent)s (skill "
@@ -419,11 +439,249 @@ def resoudre_chanson(team, spec, titre=None, tonalite=None, tempo=None, sources=
             "creee": creee, "check": verifie, "le": now()}
 
 
+# What the portal's composition page shows (pixel-recorder.js, GET /compositions/<slug>), by
+# the field it reads. It has no place for a PDF, a web page or a MusicXML file.
+CHAMPS = {"clips": {".m4a", ".mp3", ".opus", ".aac", ".wav", ".amr", ".mp4", ".webm", ".mov", ".mid"},
+          "images": {".jpg", ".jpeg", ".png", ".webp"},
+          "texts": {".abc", ".txt", ".md"}}
+MANIFESTE_LIGNE = re.compile(r"^- [^·]+ · ([^·]+) · ([^·]+) · (.+)$")
+
+
+def iso(secondes):
+    """A date as the portal writes it: UTC, milliseconds, Z."""
+    return datetime.fromtimestamp(secondes, timezone.utc).isoformat(
+        timespec="milliseconds").replace("+00:00", "Z")
+
+
+def champ_de(nom):
+    ext = os.path.splitext(nom)[1].lower()
+    return next((c for c, exts in CHAMPS.items() if ext in exts), None)
+
+
+def lire_manifeste(shelf):
+    """{file: (seat's emoji, what it is)} for the files of the shelf, oldest line first. A
+    file's first line says what it is, the later ones correct it. A line may name a pattern."""
+    dits = {}
+    try:
+        with open(os.path.join(shelf, "MANIFESTE.md")) as fh:
+            lignes = [MANIFESTE_LIGNE.match(x.strip()) for x in fh]
+        noms = sorted(os.listdir(shelf))
+    except OSError:
+        return dits
+    for m in filter(None, lignes):
+        quoi = os.path.basename(m.group(2).strip().strip("`"))
+        for nom in ([quoi] if quoi in noms else fnmatch.filter(noms, quoi)):
+            dits.setdefault(nom, (m.group(1).split()[0], m.group(3).strip()))
+    return dits
+
+
+def etiquette(nom, dits):
+    """The label of a shelf file: its seat's emoji and the start of its manifest line. A
+    picture of a page (.html, .pdf beside it) says what the page is, and names the PDF."""
+    base, ext = os.path.splitext(nom)
+    emoji, dit = dits[nom]
+    fin = ""
+    if ext.lower() in CHAMPS["images"]:
+        page = next((base + e for e in (".html", ".pdf") if base + e in dits), None)
+        emoji, dit = dits[page] if page else (emoji, dit)
+        if base + ".pdf" in dits:
+            fin = " · à imprimer : etagere/%s.pdf" % base
+    if len(dit) > 200:
+        coupe = max(dit.rfind(s, 0, 200) for s in (" ; ", " : ", ". ", " · ", ", "))
+        dit = dit[:coupe if coupe > 60 else 200].rstrip() + "…"
+    # the portal writes a clip's label in its page as it is
+    return ("%s %s%s" % (emoji, dit, fin)).replace("<", "‹").replace(">", "›")
+
+
+def accords_abc(chemin):
+    """(chords, sections) an ABC file writes: its chord symbols, each once, and its P: parts
+    with theirs, as lists (the portal splits a text at « / », and Cm/G would be two chords)."""
+    accords, parties, voix, corps = [], [], "", False
+    with open(chemin) as fh:
+        for ligne in fh:
+            ligne = ligne.split("%", 1)[0]
+            if re.match(r"[A-Za-z]:", ligne):
+                corps = corps or ligne.startswith("K:")
+                if corps and ligne.startswith("P:"):
+                    parties.append((ligne[2:].strip(), {}))
+                elif ligne.startswith("V:"):
+                    voix = ligne[2:].split()[0]
+                continue
+            m = re.match(r"\[V:\s*(\S+?)[\s\]]", ligne)
+            voix = m.group(1) if m else voix
+            ecrits = [t for t in re.findall(r'"([^"]*)"', ligne) if re.match(r"[A-G]\S*$", t)]
+            accords += ecrits if corps else []
+            if parties and ecrits:
+                parties[-1][1].setdefault(voix, []).extend(ecrits)
+    # A part's chords are those of its first voice that has some. Voices written one after the
+    # other, with P: in one that has none, would leave every chord in the last part: no sections.
+    sections = [{"name": nom, "chords": next(iter(v.values()), [])} for nom, v in parties]
+    if len(sections) > 1 and not any(s["chords"] for s in sections[:-1]):
+        sections = []
+    return list(dict.fromkeys(accords)), sections
+
+
+@contextlib.contextmanager
+def verrou(dossier):
+    """One writer of a song's card at a time: the four seats may finish together."""
+    fd = os.open(dossier, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def deja_inscrits(journal, carte):
+    """The names the studio wrote in this card before, from its journal. One that is no longer
+    in the card was removed by a person in the portal: it stays out."""
+    noms = set()
+    try:
+        with open(journal) as fh:
+            for ligne in fh:
+                with contextlib.suppress(ValueError, AttributeError):
+                    e = json.loads(ligne)
+                    if e.get("a") == carte:
+                        noms.update(e.get("inscrits") or [])
+    except OSError:
+        pass
+    return noms
+
+
+def lier(source, dossier):
+    """The portal serves the files of the song's folder, and its public door loses the « / »
+    of a subfolder's address (404, measured 2026-12-28). So the card names a link at the
+    folder's root: the shelf's file stays where it is, and the portal's « Del » removes the
+    link only. False when another file has the name."""
+    lien = os.path.join(dossier, os.path.basename(source))
+    if os.path.realpath(lien) == os.path.realpath(source) and os.path.exists(lien):
+        return True
+    if os.path.islink(lien):
+        os.unlink(lien)
+    elif os.path.exists(lien):
+        return False
+    os.symlink(os.path.relpath(source, dossier), lien)
+    return True
+
+
+def entree_texte(source, nom, label, langue, dossier):
+    with open(source) as fh:
+        mots = fh.read()
+    if not label:
+        label = next((x.strip("# ").strip() for x in mots.splitlines() if x.strip("# ").strip()), nom)
+        label = ("Petit mot · " if ".petit-mot." in nom else "") + label[:200]
+    dedans = os.path.relpath(source, dossier)
+    return {"filename": nom, "lang": "abc" if nom.endswith(".abc") else langue, "label": label,
+            "source": source if dedans.startswith("..") else dedans, "content": mots,
+            "addedAt": iso(os.stat(source).st_mtime)}
+
+
+def inscrire(g, fichiers=(), langue="fr", dry=False):
+    """Write what the studio made in its song's composition.json, with the fields the portal
+    reads and no other: clips and images {filename, label, addedAt}, texts {filename, lang,
+    label, source, content, addedAt}. Without a file named, everything the shelf's manifest
+    names. The newest goes on top. What is in the card stays as it is, except the words of a
+    text the studio wrote, which follow their file. Returns what was done, None without a song."""
+    c = g.get("chanson")
+    if not c:
+        return None
+    dossier, carte, shelf = c["dossier"], c["carte"], g["etagere"]
+    dits = lire_manifeste(shelf)
+    fait = {"clips": [], "images": [], "texts": [], "relus": [], "retires": [], "refuses": [],
+            "accords": 0, "sections": 0, "inscrits": 0,
+            "hors_page": [n for n in dits if not champ_de(n)],
+            "sans_ligne": sorted(n for n in (os.listdir(shelf) if os.path.isdir(shelf) else [])
+                                 if n not in dits and n != "MANIFESTE.md")}
+    sources = [os.path.realpath(f) for f in fichiers] or [
+        os.path.join(shelf, n) for n in list(dits) + (["MANIFESTE.md"] if dits else [])]
+    anciens = set() if fichiers else deja_inscrits(g["journal"], carte)
+    with verrou(dossier):
+        with open(carte) as fh:
+            d = json.load(fh)
+        for source in sources:
+            nom = os.path.basename(source)
+            champ = champ_de(nom)
+            if not champ:
+                if fichiers:
+                    fait["refuses"].append("%s : le portail n'a pas de place pour ce type" % nom)
+                continue
+            label = etiquette(nom, dits) if nom in dits else ""
+            if nom == "MANIFESTE.md":
+                label = "L'étagère du studio : chaque fichier, qui l'a fait, ce que c'est"
+            if not isinstance(d.get(champ), list):
+                d[champ] = []
+            liste = d[champ]
+            la = next((e for e in liste if isinstance(e, dict)
+                       and os.path.basename(e.get("filename") or "") == nom), None)
+            texte = entree_texte(source, nom, label, langue, dossier) if champ == "texts" else None
+            if texte and "</script" in texte["content"].lower():
+                fait["refuses"].append("%s : il contient « </script », la page du portail casserait" % nom)
+            elif la:
+                fait["inscrits"] += 1
+                if texte and la.get("source") == texte["source"] and la.get("content") != texte["content"]:
+                    la["content"] = texte["content"]
+                    fait["relus"].append(nom)
+            elif nom in anciens:
+                fait["retires"].append(nom)
+            elif not texte and not dry and not lier(source, dossier):
+                fait["refuses"].append("%s : un autre fichier a ce nom dans %s" % (nom, dossier))
+            else:
+                liste.insert(0, texte or {"filename": nom, "label": label or os.path.splitext(nom)[0],
+                                          "addedAt": iso(os.stat(source).st_mtime)})
+                fait[champ].append(nom)
+        # The chords and parts a person wrote stay: only an empty field is filled.
+        if not fichiers and not (d.get("chords") and d.get("sections")):
+            for nom in reversed([n for n in dits if n.endswith(".abc")]):
+                accords, sections = accords_abc(os.path.join(shelf, nom))
+                if accords:
+                    if not d.get("chords"):
+                        d["chords"], fait["accords"] = accords, len(accords)
+                    if sections and not d.get("sections"):
+                        d["sections"] = [dict(s, bpm=d["bpm"]) if d.get("bpm") else s for s in sections]
+                        fait["sections"] = len(sections)
+                    break
+        nouveaux = fait["clips"] + fait["images"] + fait["texts"]
+        fait["change"] = bool(nouveaux or fait["relus"] or fait["accords"] or fait["sections"])
+        if fait["change"] and not dry:
+            d["updated"] = iso(datetime.now().timestamp())
+            with open(carte + ".tmp", "w") as fh:
+                json.dump(d, fh, ensure_ascii=False, indent=2)
+                fh.write("\n")
+            os.replace(carte + ".tmp", carte)
+            with open(g["journal"], "a") as fh:
+                fh.write(json.dumps({"le": now(), "de": "asgo-studio inscrire", "a": carte,
+                                     "texte": dire_inscrits(fait), "inscrits": nouveaux},
+                                    ensure_ascii=False) + "\n")
+    return fait
+
+
+def dire_inscrits(f):
+    n = {k: v if isinstance(v, int) else len(v) for k, v in f.items()}
+    dit = ["%d %s" % (n[k], un if n[k] == 1 else des) for k, un, des in (
+        ("clips", "clip", "clips"), ("images", "image", "images"), ("texts", "texte", "textes"),
+        ("relus", "texte relu", "textes relus"), ("accords", "accord", "accords"),
+        ("sections", "section", "sections")) if n[k]]
+    return ", ".join(dit) or "rien de nouveau (%d déjà inscrits)" % f["inscrits"]
+
+
+def rattraper(g):
+    """Inscribe what the seats put on the shelf since the last time, after a command that does
+    something else: it says so when there is something new, and never fails that command."""
+    try:
+        f = inscrire(g)
+    except (OSError, ValueError, KeyError) as exc:
+        print("composition : pas mise à jour (%s)" % exc, file=sys.stderr)
+        return
+    if f and f["change"]:
+        print("composition : %s, dans %s" % (dire_inscrits(f), g["chanson"]["carte"]))
+
+
 # The English names (Gérico, 2026-12-28 17:57). Each one becomes the French name where the
 # command line is read, so there is one command, and one value, behind the two names.
 ENGLISH_COMMANDS = {"has-studio": "a-un-studio", "launch-options": "options-lancement",
-                    "open": "ouvrir", "song": "chanson", "status": "statut", "send": "envoyer"}
-ENGLISH_OPTIONS = {"song": "chanson", "title": "titre", "key": "tonalite"}
+                    "open": "ouvrir", "song": "chanson", "status": "statut", "send": "envoyer",
+                    "register": "inscrire"}
+ENGLISH_OPTIONS = {"song": "chanson", "title": "titre", "key": "tonalite", "lang": "langue"}
 
 USAGES = {
     "ouvrir": "usage : asgo-studio ouvrir <équipe> <session> [--chanson <nom|dossier> "
@@ -438,6 +696,8 @@ USAGES = {
                "[--tonalite K] [--tempo N] [--sources D] [--dry-run]",
     "song": "usage: asgo-studio song <session> <name|folder> [--title T] "
             "[--key K] [--tempo N] [--sources D] [--dry-run]",
+    "inscrire": "usage : asgo-studio inscrire <session> [fichier …] [--langue fr|en] [--dry-run]",
+    "register": "usage: asgo-studio register <session> [file …] [--lang fr|en] [--dry-run]",
 }
 
 
@@ -591,6 +851,7 @@ def cmd_ouvrir(args):
         fh.write("\n")
     print("grappe %s : %d sessions ouvertes, %d en échec · %s/studio.json" % (
         session, len(members), len(failed), sdir))
+    rattraper(grappe)
     dire_tilia(session, roles_ids)
     return 1 if failed else 0
 
@@ -611,6 +872,13 @@ def cmd_statut(args):
     c = g.get("chanson")
     print("chanson  %s" % (("« %s » · %s · carte %s" % (c.get("titre"), c["dossier"], c.get("check")))
                            if c else "pas encore nommée (asgo-studio chanson %s <nom>)" % session))
+    if c:
+        try:
+            f = inscrire(g, dry=True)
+            print("portail  %d fichiers de l'étagère dans la composition%s" % (f["inscrits"], (
+                ", à inscrire : %s (asgo-studio inscrire %s)" % (dire_inscrits(f), session)) if f["change"] else ""))
+        except (OSError, ValueError, KeyError) as exc:
+            print("portail  la carte ne se lit pas (%s)" % exc)
     a = g.get("appareils") or appareils_of(team)
     if a:
         print("appareils  " + " · ".join("%s « %s »" % (k, v) for k, v in sorted(a.items())))
@@ -662,6 +930,9 @@ def cmd_envoyer(args):
     out = (p.stdout or p.stderr).strip()
     print("%s %s ← %s%s" % (r["emoji"], target, "remis" if p.returncode == 0 else
                              "échec (tide %d)" % p.returncode, (" · " + out) if out else ""))
+    with contextlib.suppress(OSError, ValueError):
+        with open(os.path.join(sdir, "studio.json")) as fh:
+            rattraper(json.load(fh))
     return p.returncode
 
 
@@ -707,7 +978,46 @@ def cmd_chanson(args):
                                 ensure_ascii=False) + "\n")
         print("%s %s ← %s" % (m["emoji"], m["session"],
                               "remis" if p.returncode == 0 else "échec (tide %d)" % p.returncode))
+    rattraper(g)
     return rc
+
+
+def cmd_inscrire(args):
+    dry = "--dry-run" in args
+    opts, args = options([a for a in args if a != "--dry-run"], ("langue",))
+    if not args or opts.get("langue", "fr") not in ("fr", "en"):
+        usage()
+    session, fichiers = args[0], args[1:]
+    sdir = studio_dir(team_from_session(session), session)
+    try:
+        with open(os.path.join(sdir, "studio.json")) as fh:
+            g = json.load(fh)
+    except OSError:
+        fail("pas de studio ouvert pour %s (%s/studio.json manque)" % (session, sdir), 1)
+    if not g.get("chanson"):
+        fail("le studio n'a pas encore de chanson : asgo-studio chanson %s <nom>" % session, 1)
+    for f in fichiers:
+        if not os.path.isfile(f):
+            fail("%s n'existe pas" % f)
+    try:
+        f = inscrire(g, fichiers, opts.get("langue", "fr"), dry)
+    except (OSError, ValueError) as exc:
+        fail("%s ne se lit pas : %s" % (g["chanson"]["carte"], exc), 1)
+    print("🎵 « %s » : %s%s · %s" % (g["chanson"].get("titre"), dire_inscrits(f),
+                                     " (essai à blanc, rien d'écrit)" if dry else "", g["chanson"]["carte"]))
+    if f["hors_page"] and not fichiers:
+        print("   %d fichiers sans place dans la page du portail (PDF, HTML, MusicXML) : le texte "
+              "MANIFESTE.md les nomme" % len(f["hors_page"]))
+    for cle, dit in (("sans_ligne", "sur l'étagère sans ligne dans MANIFESTE.md, pas inscrits"),
+                     ("retires", "retirés dans le portail, laissés retirés"),
+                     ("refuses", "refusés")):
+        if f[cle] and not (fichiers and cle != "refuses"):
+            print("   %s : %s" % (dit, ", ".join(f[cle])))
+    p = subprocess.run([shutil.which("jamai-composition") or "jamai-composition", "check",
+                        g["chanson"]["dossier"]], capture_output=True, text=True)
+    if p.returncode:
+        print("   jamai-composition check : %s" % (p.stdout or p.stderr).strip())
+    return 1 if p.returncode or f["refuses"] else 0
 
 
 def cmd_tilia(args):
@@ -761,7 +1071,7 @@ def cmd_tilia(args):
 
 COMMANDS = {"chanson": cmd_chanson, "tilia": cmd_tilia, "a-un-studio": cmd_a_un_studio, "options-lancement": cmd_options_lancement,
             "roles": cmd_roles, "ouvrir": cmd_ouvrir, "statut": cmd_statut,
-            "envoyer": cmd_envoyer}
+            "envoyer": cmd_envoyer, "inscrire": cmd_inscrire}
 COMMANDS.update({en: COMMANDS[fr] for en, fr in ENGLISH_COMMANDS.items()})
 
 if __name__ == "__main__":

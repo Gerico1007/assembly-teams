@@ -57,7 +57,7 @@ in_world() {
 # What differs between two runs by nature: the home, the session ids, the clock.
 same_words() {
   sed -E -e "s#$tmp/(fr|en)#WORLD#g" -e 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/UUID/g' \
-    -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[-+][0-9:]{5}/TIME/g'
+    -e 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[-+][0-9:]{5})/TIME/g'
 }
 state() { (cd "$tmp/$1" && cat calls; find home/assembly home/.miadi -type f ! -name '*.log' ! -name '*.lock' 2>/dev/null | LC_ALL=C sort | while read -r f; do echo "== $f"; cat "$f"; done) | same_words; }
 
@@ -114,6 +114,73 @@ has "$tmp/en/home/assembly/studio/a7-duo/journal.jsonl" '"texte": "Joue le pont.
 both 2 "send, unknown role"      "x" envoyer $S batterie == send $S batterie
 both 2 "send, empty text"        ""  envoyer $S partitions == send $S partitions
 
+# The shelf goes into the song's composition.json, for the portal. The song (valse) and the
+# studio (a7-duo) are two folders. The last song named was "mixte": name valse again.
+both 0 "song, named again"       "" chanson $S valse == song $S valse
+for w in fr en; do
+  shelf="$tmp/$w/home/assembly/studio/a7-duo/etagere"
+  for f in valse.mp3 valse.mid valse.mp4 page.png page.pdf tele-grille.html tele-grille.png sans-ligne.mp3; do echo "$f" > "$shelf/$f"; done
+  printf '%s\n' 'X:1' 'K:G' 'V:1' 'V:2' 'P:A' '[V:1] "^dit"G4 "G"G4 | "Cm/G"G8 |' '[V:2] "Am"A,8 | A,8 |' 'P:B' '[V:1] "D7"D8 |]' > "$shelf/valse.abc"
+  cat >> "$shelf/MANIFESTE.md" <<'M'
+- 10:00 · 🎼 partitions · page.pdf · la page à imprimer
+- 10:00 · 🎼 partitions · page.png · la même en image
+- 10:01 · 🎼 partitions · valse.abc · la source
+- 10:02 · 🪕 tablature · tele-grille.html · la grille <télé>
+- 10:02 · 🪕 tablature · tele-*.png · sa capture
+- 27 déc 10:03 · 🪕 tablature · valse.mid · en MIDI
+- 27 déc 10:03 · 🪕 tablature · valse.mp3 · le son
+- 27 déc 10:04 · 🪕 tablature · valse.mp3 · corrigé
+- 27 déc 10:05 · 🪕 tablature · valse.mp4 · le film
+M
+done
+card="$tmp/en/home/assembly/studio/valse/composition.json"
+# card <label> <python expression on d, the card, and here, its folder>
+card() { if python3 - "$card" "$2" <<'P'
+import json, os, sys
+d = json.load(open(sys.argv[1])); here = os.path.dirname(sys.argv[1])
+names = lambda k: [e["filename"] for e in d.get(k) or []]
+sys.exit(not eval(sys.argv[2]))
+P
+then ok "$1"; else bad "$1"; cat "$card"; fi; }
+both 0 "register, dry run"       "" inscrire $S --dry-run == register $S --dry-run
+card "a dry run leaves the card as it was" '"clips" not in d'
+both 0 "status, before"          "" statut $S == status $S
+has "$tmp/en.out" "à inscrire : 3 clips, 2 images, 2 textes, 4 accords, 2 sections" "status says what the card lacks"
+both 0 "register"                "" inscrire $S == register $S
+has "$tmp/en.out" "sans ligne dans MANIFESTE.md, pas inscrits : sans-ligne.mp3" "register says which file has no line, and leaves it out"
+card "the newest on top, in the three fields the portal reads" 'names("clips") == ["valse.mp4", "valse.mp3", "valse.mid"] and names("images") == ["tele-grille.png", "page.png"] and names("texts") == ["MANIFESTE.md", "valse.abc"]'
+card "clips and images carry filename, label and addedAt, texts what the portal writes" 'all(set(e) == {"filename", "label", "addedAt"} for e in d["clips"] + d["images"]) and all(set(e) == {"filename", "lang", "label", "source", "content", "addedAt"} for e in d["texts"])'
+card "every clip and picture is in the song's folder, by a link to the shelf" 'all(open(os.path.join(here, n)).read() == n + "\n" and os.path.islink(os.path.join(here, n)) for n in names("clips") + names("images"))'
+card "a label is the seat and the file's first line; a page's picture says the page, and its PDF" 'd["clips"][1]["label"] == "🪕 le son" and d["images"][0]["label"] == "🪕 la grille ‹télé›" and d["images"][1]["label"] == "🎼 la page à imprimer · à imprimer : etagere/page.pdf"'
+card "the chords and the P: parts of the ABC, Cm/G in one piece" 'd["chords"] == ["G", "Cm/G", "Am", "D7"] and [(s["name"], s["chords"]) for s in d["sections"]] == [("A", ["G", "Cm/G"]), ("B", ["D7"])]'
+cp "$card" "$tmp/card.before"
+both 0 "register again"          "" inscrire $S == register $S
+cmp -s "$card" "$tmp/card.before" && ok "a second run changes nothing" || bad "second run"
+
+# What a person did in the portal stays: a clip removed, chords written. The words follow their file.
+for w in fr en; do
+  python3 - "$tmp/$w/home/assembly/studio/valse" <<'P'
+import json, os, sys
+p = sys.argv[1] + "/composition.json"; d = json.load(open(p))
+d["clips"] = [c for c in d["clips"] if c["filename"] != "valse.mid"]; os.unlink(sys.argv[1] + "/valse.mid")
+d["chords"], d["sections"] = ["Em"], []; json.dump(d, open(p, "w"))
+P
+  echo '% relu' >> "$tmp/$w/home/assembly/studio/a7-duo/etagere/valse.abc"
+  echo 'Écoute la valse.' > "$tmp/$w/valse.petit-mot.txt"; echo x > "$tmp/$w/valse.pdf"
+done
+both 0 "send catches up"         "Encore." envoyer $S partitions == send $S partitions
+has "$tmp/en.out" "composition : 1 texte relu, 2 sections, dans" "send says what it wrote in the card"
+card "a clip removed in the portal stays out, chords written there stay, the ABC's words follow" '"valse.mid" not in names("clips") and d["chords"] == ["Em"] and len(d["sections"]) == 2 and "% relu" in d["texts"][1]["content"]'
+[ -s "$tmp/en/home/assembly/studio/a7-duo/etagere/valse.mid" ] && ok "the portal's Del took the link, the shelf keeps the file" || bad "the shelf lost its file"
+fr_en() { local want=$1 label=$2; both "$want" "$label" "" inscrire $S "$tmp/fr/$3" --langue en == register $S "$tmp/en/$3" --lang en; }
+fr_en 0 "register a word from elsewhere" valse.petit-mot.txt
+card "a petit mot: its words, its language, where it comes from" '[d["texts"][0][k] for k in ("filename", "lang", "label", "content")] == ["valse.petit-mot.txt", "en", "Petit mot · Écoute la valse.", "Écoute la valse.\n"] and d["texts"][0]["source"].endswith("/en/valse.petit-mot.txt")'
+fr_en 1 "register a type the portal cannot show" valse.pdf
+in_world en register $S "$tmp/en/home/assembly/studio/a7-duo/etagere/valse.mid" >/dev/null; card "a removed clip comes back when it is named" 'names("clips")[0] == "valse.mid"'
+in_world fr inscrire $S "$tmp/fr/home/assembly/studio/a7-duo/etagere/valse.mid" >/dev/null
+both 2 "register, no such file"  "" inscrire $S rien.mp3 == register $S rien.mp3
+grep -qF "asgo-studio inscrire $S" "$tmp/en/calls" && ok "every seat is told to register its files" || bad "primer"
+
 both 0 "tilia, dry run"          "" tilia $S relayeur=m-1 archives=m-2 --dry-run == tilia $S relayeur=m-1 archives=m-2 --dry-run
 both 0 "tilia"                   "" tilia $S relayeur=m-1 archives=m-2 == tilia $S relayeur=m-1 archives=m-2
 has "$tmp/en/calls" "tilia-fils [ajouter] [A7-duo-archives] [m-2]" "tilia hands each thread to tilia-fils"
@@ -128,11 +195,13 @@ says "usage : asgo-studio statut <session>" statut
 says "usage: asgo-studio status <session>" status
 says "usage : asgo-studio envoyer <session> <rôle>  (le texte sur l'entrée standard)" envoyer
 says "usage: asgo-studio send <session> <role>  (the text on standard input)" send
+says "usage : asgo-studio inscrire <session> [fichier …] [--langue fr|en] [--dry-run]" inscrire
+says "usage: asgo-studio register <session> [file …] [--lang fr|en] [--dry-run]" register
 says "--title demande une valeur" song $S air --title
 
 in_world en --help > "$tmp/help"; rc=$?
-missing=""; for w in a-un-studio has-studio options-lancement launch-options roles ouvrir open chanson song statut status envoyer send tilia \
-  --chanson --song --titre --title --tonalite --key --tempo --sources --dry-run; do grep -qE -- "(^|[^a-z-])$w([^a-z-]|$)" "$tmp/help" || missing+=" $w"; done
+missing=""; for w in a-un-studio has-studio options-lancement launch-options roles ouvrir open chanson song statut status envoyer send tilia inscrire register \
+  --langue --lang --chanson --song --titre --title --tonalite --key --tempo --sources --dry-run; do grep -qE -- "(^|[^a-z-])$w([^a-z-]|$)" "$tmp/help" || missing+=" $w"; done
 [ $rc = 0 ] && [ -z "$missing" ] && ok "--help shows every name in both languages" || bad "--help lacks:$missing"
 in_world en close $S >/dev/null 2>&1; [ $? = 2 ] && ok "an unknown command: exit 2" || bad "unknown command"
 exit $fail
