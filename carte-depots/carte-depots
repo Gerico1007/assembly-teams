@@ -20,6 +20,7 @@ dans la session, et V1 à V5 réussies, mènent à une suppression.
 """
 import argparse
 import fcntl
+import glob
 import json
 import os
 import re
@@ -69,6 +70,13 @@ INTERDITS = [r"\bN3\b", r"ttyd", r"htpasswd", r"158 (MP3|messages|fichiers)", r"
              r"(?i)token=", r"ghp_", r"github_pat_", r"\bgh[osur]_[A-Za-z0-9]{16,}", r"(?i)x-access-token",
              r"https?://[^/\s\"'<>]*:[^@/\s\"'<>]*@", r"\bsk-[A-Za-z0-9_-]{20,}", r"\bxox[abp]-",
              r"(?i)BEGIN [A-Z ]*PRIVATE KEY"]
+# Les paquets Python installés en mode éditable (pip install -e) : chacun nomme son dossier dans
+# <paquet>.dist-info/direct_url.json. Supprimer ce dossier casse le paquet dans cet environnement.
+SITES_PYTHON = [x for x in (os.environ.get("CD_SITES_PYTHON") or ":".join((
+    "/opt/anaconda3/envs/*/lib/python3*/site-packages", "/opt/anaconda3/lib/python3*/site-packages",
+    str(MAISON / "miniconda3/envs/*/lib/python3*/site-packages"), str(MAISON / "anaconda3/envs/*/lib/python3*/site-packages"),
+    str(MAISON / ".local/lib/python3*/site-packages"),
+    str(MAISON / ".local/share/pipx/venvs/*/lib/python3*/site-packages")))).split(":") if x]
 GIT_ENV = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C",
                GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15")
 
@@ -279,6 +287,18 @@ def signes_de_vie(depots):
         for f in bin_.iterdir():
             if f.is_symlink():
                 noter(os.path.realpath(f), "lien ~/.local/bin")
+    for motif in SITES_PYTHON:
+        for du in glob.glob(motif + "/*.dist-info/direct_url.json"):
+            try:
+                d = json.loads(Path(du).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            url = d.get("url", "")
+            if (d.get("dir_info") or {}).get("editable") and url.startswith("file://"):
+                paquet = Path(du).parent.name.split("-")[0]
+                m = re.search(r"/envs/([^/]+)/lib/", du) or re.search(r"/pipx/venvs/([^/]+)/", du)
+                ou = ("l'environnement %s" % m.group(1)) if m else tilde(du.split("/lib/")[0])
+                noter(urllib.parse.unquote(url[7:]), "le paquet Python %s, installé depuis ce dossier dans %s" % (paquet, ou))
     for nom in (".bashrc", ".profile", ".bash_profile", ".bash_aliases"):
         try:
             for c in chemins_dans((MAISON / nom).read_text(encoding="utf-8", errors="replace")):

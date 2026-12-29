@@ -228,6 +228,22 @@ class Maison(unittest.TestCase):
         self.assertIn("Confirme dans le terminal", sortie)
         self.assertTrue(self.copie.exists())
 
+    def test_un_paquet_installe_depuis_le_dossier_le_garde(self):
+        self.amorcer()
+        self.outil("publier", "--revoquer")
+        site = Path(self.tmp.name) / "conda/envs/essai/lib/python3.10/site-packages"
+        di = site / "projet-0.1.dist-info"
+        di.mkdir(parents=True)
+        (di / "direct_url.json").write_text(json.dumps({"dir_info": {"editable": True},
+                                                        "url": "file://" + str(self.arbre)}))
+        self.env["CD_SITES_PYTHON"] = str(Path(self.tmp.name) / "conda/envs/*/lib/python3*/site-packages")
+        code = self.code(self.arbre)
+        v = json.loads(self.outil("verifier", code, "--json", "--action", "archiver", code=2))
+        self.assertEqual(v["bloquent"], ["V2"])
+        self.assertIn("le paquet Python projet, installé depuis ce dossier dans l'environnement essai", v["faits"]["V2"])
+        self.outil("agir", code, "supprimer", "--envoi", self.envoi("e7", code, "supprimer"), code=2)
+        self.assertTrue(self.arbre.exists())
+
     def test_pas_de_suppression_sans_pin_verifie(self):
         self.amorcer()
         self.outil("publier", "--revoquer")

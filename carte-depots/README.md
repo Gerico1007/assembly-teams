@@ -20,7 +20,7 @@ action. Un mot tapé par Gérico dans le terminal de la session passe par `agir 
 | V | question | bloque |
 |---|---|---|
 | V1 | zone protégée (`/srv/miadi`, la production et le MUX, les installations, `~/.agents`, `~/.dryad`, la maison), lien symbolique, ou d'autres dossiers git dedans | tout |
-| V2 | vivant : pane tmux, processus (dossier courant ou argument), unité systemd (même arrêtée), montage docker, lien de `~/.local/bin`, `~/.bashrc` et voisins, crontab ; ou dépôt principal d'arbres de travail | tout |
+| V2 | vivant : pane tmux, processus (dossier courant ou argument), unité systemd (même arrêtée), montage docker, lien de `~/.local/bin`, `~/.bashrc` et voisins, crontab, paquet Python installé en mode éditable depuis ce dossier (`direct_url.json` des environnements conda, de `~/.local` et de pipx) ; ou dépôt principal d'arbres de travail | tout |
 | V3 | tout est poussé, après `git fetch` : rien de modifié ni de non suivi, aucun commit seulement ici, aucune remise sur sa branche (arbre) ou dans le dépôt (dépôt entier) | Supprimer |
 | V4 | c'est une copie : un autre dossier garde le dépôt, ou le distant a tout. Sans distant : jamais | Supprimer |
 | V5 | fichiers ignorés : seulement `node_modules`, `.venv`, `venv`, `dist`, `build`, `__pycache__` | Supprimer |
