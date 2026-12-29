@@ -259,6 +259,27 @@ class Maison(unittest.TestCase):
         h = [json.loads(l) for l in (Path(self.env["CD_ETAT"]) / "historique.jsonl").read_text().splitlines()][-1]
         self.assertEqual(h["parole"], d_ou)
 
+    def test_la_copie_gardee_devient_la_racine(self):
+        """Un dépôt déménagé (R016, 29 déc.) : le dossier neuf gardé devient la racine, l'ancien une copie."""
+        neuf = Path(self.env["CD_MAISON"]) / "na/workspace/projet"
+        subprocess.run(["git", "clone", "-q", "git@github.com:essai/projet.git", str(neuf)], check=True,
+                       env=self.env, capture_output=True)
+        self.amorcer()
+        self.outil("publier", "--revoquer")
+        point = lambda chemin: next(p for p in self.derniere_carte()["points"] if p["chemin"] == chemin)
+        self.assertEqual(point("~/na/workspace/projet")["zone"], "Z0")
+        self.assertEqual(point("~/na/workspace/projet")["classe"], "proposable")
+        code = point("~/na/workspace/projet")["id"]
+        self.outil("agir", code, "garder", "--parole-terminal")
+        self.outil("publier")
+        self.assertTrue(point("~/na/workspace/projet")["racine"])
+        self.assertEqual(point("~/na/workspace/projet")["classe"], "garder")
+        self.assertFalse(point("~/salix/repos/projet-copie")["racine"])
+
+    def derniere_carte(self):
+        d = Path(self.env["CD_ETAT"]) / "cartes"
+        return json.loads(max(d.glob("carte-*.json"), key=lambda p: int(p.stem.split("-")[1])).read_text())
+
     def test_garde_des_mots_interdits(self):
         self.amorcer()
         sh("git", "checkout", "-q", "-b", "ghp_abcdefabcdefabcdef", cwd=self.copie, env=self.env)

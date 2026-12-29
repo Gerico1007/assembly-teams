@@ -343,8 +343,8 @@ def zone_de(chemin):
         return "Z8"
     if re.match(r"^~/\.(claude|codex|hermes|local|tmux|openclaw|config)(/|$)", c):
         return "Z5"
-    if c.startswith("~/workspace/") or c.startswith("~/na/workspace/"):
-        return "Z3"
+    if c.startswith("~/workspace/"):                 # ~/na/workspace n'est plus une archive : le 29 déc., Gérico,
+        return "Z3"                                  # Nyro et Synth y rangent les dépôts d'Avec Simplicité (R016)
     if c.startswith("~/salix/"):
         return "Z1"
     return "Z0"
@@ -441,7 +441,8 @@ def composer(s, reg, numero, precedente, garder, histo):
     base = reg["base"].get("racines") or {}
     for g, membres in groupes.items():
         code_base = base.get(g)
-        choix = next((m for m in membres if reg["chemins"].get(m) == code_base), None)
+        choix = next((m for m in sorted(membres) if reg["chemins"].get(m) in garder), None) or \
+            next((m for m in membres if reg["chemins"].get(m) == code_base), None)   # la copie gardée à ta demande d'abord
         if choix is None:                 # le dépôt principal des autres, sinon le plus court hors archive
             communs = [presents[m].get("racine_git") for m in membres]
             choix = next((m for m in membres if communs.count(m) > 1), None) or \
