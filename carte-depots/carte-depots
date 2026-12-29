@@ -370,9 +370,28 @@ def zone_de(chemin):
     return "Z0"
 
 
+def sous_module_de(dossier):
+    """Le dépôt parent si ce dossier est un sous-module git (son .git est un fichier vers <parent>/.git/modules/...)."""
+    g = Path(dossier) / ".git"
+    if not g.is_file():
+        return None
+    try:
+        ligne = g.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if not ligne.startswith("gitdir:"):
+        return None
+    cible = os.path.normpath(os.path.join(str(dossier), ligne[7:].strip()))
+    if "/.git/modules/" not in cible + "/":
+        return None
+    return cible.split("/.git/modules/")[0]
+
+
 def mesurer(dossier, complet):
     """Les faits git d'un dossier. Sans réseau, sauf --complet (git fetch d'abord)."""
-    f = {"chemin": tilde(dossier), "arbre": (Path(dossier) / ".git").is_file()}
+    parent = sous_module_de(dossier)
+    f = {"chemin": tilde(dossier), "arbre": (Path(dossier) / ".git").is_file() and not parent,
+         "sous_module": tilde(parent) if parent else None}
     if complet:
         code, _, err = git(dossier, "fetch", "--all", "--prune", "--quiet", delai=120)
         f["fetch"] = "ok" if code == 0 else "échec : " + (err.strip().splitlines() or ["?"])[-1][:120]
@@ -496,6 +515,8 @@ def composer(s, reg, numero, precedente, garder, histo):
             p["classe"], p["raison"] = "protege", "la maison"
         elif f["vie"]:
             p["classe"], p["raison"] = "protege", "vivant maintenant : " + ", ".join(f["vie"])
+        elif f.get("sous_module"):
+            p["classe"], p["raison"] = "garder", "sous-module de %s : il part ou reste avec son dépôt" % f["sous_module"]
         elif p["arbres"]:
             p["classe"], p["raison"] = "protege", "dépôt principal de %d arbre(s) de travail" % p["arbres"]
         elif dedans:
@@ -758,6 +779,10 @@ def verifier(chemin, action):
     dedans = [tilde(d) for d in trouver_sous(p)]
     if dedans:
         r1.append("il contient %d autre(s) dossier(s) git : %s" % (len(dedans), ", ".join(dedans[:5])))
+    parent = sous_module_de(p)
+    if parent:
+        r1.append("c'est un sous-module de %s : son historique est dans %s/.git/modules, il part ou reste avec son dépôt"
+                  % (tilde(parent), tilde(parent)))
     faits["V1"] = r1
     # V2 · vivant maintenant, ou dépôt principal d'arbres de travail
     depots = trouver()

@@ -244,6 +244,24 @@ class Maison(unittest.TestCase):
         self.outil("agir", code, "supprimer", "--envoi", self.envoi("e7", code, "supprimer"), code=2)
         self.assertTrue(self.arbre.exists())
 
+    def test_un_sous_module_reste_avec_son_depot(self):
+        """R021, 29 déc. : EchoThreads/llms est un sous-module ; son historique est dans EchoThreads/.git/modules."""
+        g = lambda *a: subprocess.run(["git", "-c", "protocol.file.allow=always", *a], cwd=str(self.principal),
+                                      env=self.env, check=True, capture_output=True)
+        g("submodule", "add", str(self.seul), "sous")
+        g("commit", "-m", "sous-module")
+        self.amorcer()
+        self.outil("publier", "--revoquer")
+        point = next(p for p in self.derniere_carte()["points"] if p["chemin"] == "~/salix/repos/projet/sous")
+        self.assertEqual(point["classe"], "garder", point["raison"])
+        self.assertIn("sous-module de ~/salix/repos/projet", point["raison"])
+        self.assertFalse(point["arbre"])
+        code = point["id"]
+        v = json.loads(self.outil("verifier", code, "--json", "--action", "archiver", code=2))
+        self.assertIn("V1", v["bloquent"])
+        self.outil("agir", code, "archiver", "--envoi", self.envoi("e8", code, "supprimer, archiver"), code=2)
+        self.assertTrue((self.principal / "sous" / "b.txt").exists())
+
     def test_pas_de_suppression_sans_pin_verifie(self):
         self.amorcer()
         self.outil("publier", "--revoquer")
