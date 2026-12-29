@@ -970,7 +970,7 @@ def cmd_agir(a):
                 print(texte)
                 return 2
         if a.parole_terminal:
-            ligne["parole"] = "tapée par Gérico dans le terminal de la session"
+            ligne["parole"] = a.parole_terminal
         verif_action = "archiver" if a.action == "archiver" else "supprimer"
         v = verifier(chemin, verif_action)
         ligne["verifications"] = v.get("faits")
@@ -1073,8 +1073,8 @@ def main():
     p.add_argument("code")
     p.add_argument("action")
     p.add_argument("--envoi", help="le numéro de l'envoi de la carte (son PIN est contrôlé)")
-    p.add_argument("--parole-terminal", action="store_true",
-                   help="le mot vient de Gérico, tapé dans le terminal de la session (pas de la carte)")
+    p.add_argument("--parole-terminal", nargs="?", const="tapée par Gérico dans le terminal de la session", metavar="D_OU",
+                   help="le mot vient de Gérico hors de la carte : tapé dans ce terminal, ou D_OU (son fil relayé par Sugi…), écrit tel quel dans l'historique")
     p = s.add_parser("noter", help="écrire une note sous la fiche d'un dossier")
     p.add_argument("code")
     p.add_argument("texte")

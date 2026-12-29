@@ -254,6 +254,10 @@ class Maison(unittest.TestCase):
         h = [json.loads(l) for l in (Path(self.env["CD_ETAT"]) / "historique.jsonl").read_text().splitlines()][-1]
         self.assertTrue(h["envoi"].startswith("terminal-"))
         self.assertIn("terminal", h["parole"])
+        d_ou = "mot de Gérico dans son fil, relayé par Sugi"
+        self.assertIn("Archivé", self.outil("agir", self.code(self.copie), "archiver", "--parole-terminal", d_ou))
+        h = [json.loads(l) for l in (Path(self.env["CD_ETAT"]) / "historique.jsonl").read_text().splitlines()][-1]
+        self.assertEqual(h["parole"], d_ou)
 
     def test_garde_des_mots_interdits(self):
         self.amorcer()
