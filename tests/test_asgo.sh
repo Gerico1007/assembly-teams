@@ -108,6 +108,52 @@ MIADI_DRAFT_SESSION_ID=11111111-2222-3333-4444-555555555555 asgo A4 s-used >/dev
 "$here/bin/asgo-notify" --session s-reg --team A4 --agent nyro --cwd "$HOME" --source test --claude-session-id "$sid" --registry-only
 grep -q "\"claude_session_id\": \"$sid\"" "$HOME/.miadi/session-registry.jsonl" && ok "asgo-notify writes claude_session_id in the registry" || bad "registry without claude_session_id"
 
+# Race (2026-12-30): the watcher registers first, without an id, then
+# asgo-notify arrives with the id asgo chose. The same line must be
+# completed in place, with no duplicate line and no second email.
+reg="$HOME/.miadi/session-registry.jsonl"
+race_sid=22222222-3333-4444-5555-666666666666
+before=$(wc -l < "$reg")
+"$here/bin/asgo-notify" --session s-race --team A4 --agent nyro --cwd "$HOME" --source watcher --registry-only
+[ "$(wc -l < "$reg")" = $((before + 1)) ] && ok "race: watcher registers the session without an id" || bad "race: watcher did not register"
+python3 - "$reg" <<'PYEOF'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+row = [r for r in rows if r.get("session") == "s-race"]
+assert len(row) == 1 and not row[0].get("claude_session_id"), row
+PYEOF
+[ $? = 0 ] && ok "race: the watcher line has no id yet" || bad "race: watcher line already has an id"
+"$here/bin/asgo-notify" --session s-race --team A4 --agent nyro --cwd "$HOME" --source asgo --claude-session-id "$race_sid" --registry-only
+[ "$(wc -l < "$reg")" = $((before + 1)) ] && ok "race: asgo-notify adds no duplicate line" || bad "race: duplicate line"
+grep -q "\"claude_session_id\": \"$race_sid\"" "$reg" && ok "race: the same line is completed with the id" || bad "race: line not completed"
+python3 - "$reg" <<'PYEOF'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+row = [r for r in rows if r.get("session") == "s-race"]
+assert len(row) == 1 and row[0].get("source") == "watcher" and row[0].get("team") == "A4", row
+PYEOF
+[ $? = 0 ] && ok "race: the watcher line keeps its source and other fields" || bad "race: other fields changed"
+
+# The same race without --registry-only: no second email (outbox stays at one).
+outbox="$HOME/.miadi/asgo-outbox.jsonl"
+"$here/bin/asgo-notify" --session s-race-mail --team A4 --agent nyro --cwd "$HOME" --source watcher
+[ "$(grep -c s-race-mail "$outbox")" = 1 ] && ok "race: the watcher mail is queued once" || bad "race: watcher mail not queued once"
+"$here/bin/asgo-notify" --session s-race-mail --team A4 --agent nyro --cwd "$HOME" --source asgo --claude-session-id "$race_sid"
+[ "$(grep -c s-race-mail "$outbox")" = 1 ] && ok "race: completing the line sends no second mail" || bad "race: second mail queued"
+python3 - "$reg" <<'PYEOF'
+import json, sys
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+row = [r for r in rows if r.get("session") == "s-race-mail"]
+assert len(row) == 1 and row[0].get("claude_session_id") == "22222222-3333-4444-5555-666666666666", row
+PYEOF
+[ $? = 0 ] && ok "race: the mailed line is completed too" || bad "race: mailed line not completed"
+
+# A line that already has an id must not be overwritten.
+other_sid=33333333-4444-5555-6666-777777777777
+"$here/bin/asgo-notify" --session s-race --team A4 --agent nyro --cwd "$HOME" --source asgo --claude-session-id "$other_sid" --registry-only
+grep -q "\"claude_session_id\": \"$race_sid\"" "$reg" && ! grep -q "\"claude_session_id\": \"$other_sid\"" "$reg" \
+  && ok "race: an id already present is kept, not overwritten" || bad "race: existing id overwritten"
+
 # asdraft and asxdraft, with a stand-in tmux: nothing is created
 tmuxlog="$tmp/tmux"
 tmux() { printf 'tmux %s\n' "$*" >> "$tmuxlog"; case "$1" in has-session) return 1 ;; capture-pane) printf '$ \n' ;; esac; return 0; }

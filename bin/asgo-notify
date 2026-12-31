@@ -134,21 +134,49 @@ def _dedup_key(payload):
     return "session:" + str(payload.get("session"))
 
 
+_ID_FIELDS = ("claude_session_id", "thread_id", "hermes_session_id")
+
+
 def append_registry(payload):
-    """Append payload if its dedup key is new. Returns True if appended."""
+    """Append payload if its dedup key is new.
+
+    Returns True if appended, "updated" if an existing line without any
+    session id was completed in place with the payload's id, False if the
+    key was already present (with an id, or with no id to add). The update
+    keeps every other field of the existing line, adds no new line, and
+    must not trigger a second email: main() only mails when True.
+    This closes the launcher race: asgo-watch may register the session
+    first, without an id, and asgo-notify then completes that line instead
+    of skipping it and losing the id asgo chose.
+    """
     os.makedirs(os.path.dirname(REGISTRY), exist_ok=True)
+    new_ids = {f: payload[f] for f in _ID_FIELDS if payload.get(f)}
     with open(REGISTRY, "a+") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         fh.seek(0)
-        for line in fh:
-            line = line.strip()
-            if not line:
+        raw_lines = fh.readlines()
+        for idx, line in enumerate(raw_lines):
+            if not line.strip():
                 continue
             try:
-                if _dedup_key(json.loads(line)) == _dedup_key(payload):
-                    return False
+                row = json.loads(line)
             except Exception:
                 continue
+            if _dedup_key(row) != _dedup_key(payload):
+                continue
+            if any(row.get(f) for f in _ID_FIELDS):
+                return False
+            if not new_ids:
+                return False
+            merged = dict(row)
+            merged.update(new_ids)
+            raw_lines[idx] = json.dumps(merged, ensure_ascii=False) + "\n"
+            fh.seek(0)
+            fh.truncate()
+            fh.writelines(raw_lines)
+            fh.flush()
+            os.fsync(fh.fileno())
+            return "updated"
         fh.seek(0, os.SEEK_END)
         fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
         fh.flush()
@@ -338,6 +366,12 @@ def main():
         log("registry append FAILED for %s: %s" % (payload.get("session"),
                                                    exc))
         appended = False
+
+    if appended == "updated":
+        log("updated %s: completed registry line with session id "
+            "(no second email)" % payload.get("session"))
+        flush_outbox()
+        return 0
 
     if not appended:
         log("skip %s: already in registry" % payload.get("session"))
